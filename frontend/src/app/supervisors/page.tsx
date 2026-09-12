@@ -1,0 +1,228 @@
+"use client";
+
+import React, { useState, useEffect, useCallback } from "react";
+import { useCurrentUser } from "@/context/UserContext";
+import {
+  fetchUsers,
+  fetchUserProfile,
+  fetchAllSupervisorRelations,
+  assignSupervisor,
+  unassignSupervisor,
+  SupervisorSimple,
+  UserPublicProfile,
+} from "@/lib/api";
+import { Users, UserPlus, Trash2, ShieldAlert, CheckCircle2, ArrowRight } from "lucide-react";
+
+export default function SupervisorManagementPage() {
+  const { currentUser, allUsers } = useCurrentUser();
+  const [profiles, setProfiles] = useState<UserPublicProfile[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // 新規割り当てフォーム状態
+  const [selectedSubordinateId, setSelectedSubordinateId] = useState<number | "">("");
+  const [selectedSupervisorId, setSelectedSupervisorId] = useState<number | "">("");
+  const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  const loadAllProfiles = useCallback(async () => {
+    if (!currentUser) return;
+    setIsLoading(true);
+    try {
+      // 1リクエストで全リレーションを一括取得（N+1解消）
+      const profs = await fetchAllSupervisorRelations(currentUser.id);
+      setProfiles(profs);
+    } catch (e) {
+      console.error("Failed to load profiles:", e);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    loadAllProfiles();
+  }, [loadAllProfiles]);
+
+  const handleAssign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || !selectedSubordinateId || !selectedSupervisorId) return;
+
+    if (selectedSubordinateId === selectedSupervisorId) {
+      setMessage({ text: "自分自身を上司として割り当てることはできません", isError: true });
+      return;
+    }
+
+    try {
+      await assignSupervisor(
+        Number(selectedSubordinateId),
+        Number(selectedSupervisorId),
+        currentUser.id
+      );
+      setMessage({ text: "上司を設定しました！" });
+      setSelectedSubordinateId("");
+      setSelectedSupervisorId("");
+      await loadAllProfiles();
+      setTimeout(() => setMessage(null), 3000);
+    } catch (e: any) {
+      setMessage({ text: "設定に失敗しました: " + e.message, isError: true });
+    }
+  };
+
+  const handleUnassign = async (subordinateId: number, supervisorId: number) => {
+    if (!currentUser) return;
+    if (!confirm("この上司・部下の割り当てを解除しますか？")) return;
+
+    try {
+      await unassignSupervisor(subordinateId, supervisorId, currentUser.id);
+      setMessage({ text: "上司の割り当てを解除しました" });
+      await loadAllProfiles();
+      setTimeout(() => setMessage(null), 3000);
+    } catch (e: any) {
+      setMessage({ text: "解除に失敗しました: " + e.message, isError: true });
+    }
+  };
+
+  // 権限チェック
+  const hasAccess = currentUser?.role === "admin" || currentUser?.role === "manager";
+
+  if (!hasAccess) {
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-xl p-8 text-center max-w-lg mx-auto mt-12">
+        <ShieldAlert className="w-12 h-12 text-red-500 mx-auto mb-3" />
+        <h2 className="text-lg font-bold text-red-900 mb-1">アクセス権限がありません</h2>
+        <p className="text-sm text-red-700">
+          上司・部下（組織リレーション）の設定は、システム管理者または管理職ロールのアカウントのみ操作可能です。画面上部のデモ用切り替えバーから「山田 課長（管理職）」または「高橋 管理者（管理者）」を選択してお試しください。
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <Users className="w-7 h-7 text-indigo-600" />
+          <span>上司・部下（組織リレーション）設定</span>
+        </h1>
+        <p className="text-sm text-slate-500 mt-1">
+          N:N（複数上司・メンター兼務）の階層関係を設定・管理します。上司に設定された社員は、部下の詳細スキルや素点を閲覧できるようになります。
+        </p>
+      </div>
+
+      {/* メッセージ通知 */}
+      {message && (
+        <div
+          className={`p-4 rounded-xl border flex items-center gap-2 text-sm ${
+            message.isError
+              ? "bg-red-50 border-red-200 text-red-800"
+              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+          }`}
+        >
+          <CheckCircle2 className="w-5 h-5 shrink-0" />
+          <span>{message.text}</span>
+        </div>
+      )}
+
+      {/* 新規割り当てフォーム */}
+      <div className="bg-white dark:bg-[#121824] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-6">
+        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-4 flex items-center gap-2">
+          <UserPlus className="w-5 h-5 text-indigo-600" />
+          <span>新規の上司割り当て</span>
+        </h2>
+        <form onSubmit={handleAssign} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">部下となる社員</label>
+            <select
+              required
+              value={selectedSubordinateId}
+              onChange={(e) => setSelectedSubordinateId(e.target.value ? Number(e.target.value) : "")}
+              className="w-full rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-sm text-slate-900 dark:text-slate-100 border focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            >
+              <option value="">-- 社員を選択 --</option>
+              {allUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.department || "未設定"})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">上司・メンターとなる社員</label>
+            <select
+              required
+              value={selectedSupervisorId}
+              onChange={(e) => setSelectedSupervisorId(e.target.value ? Number(e.target.value) : "")}
+              className="w-full rounded-lg border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-sm text-slate-900 dark:text-slate-100 border focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            >
+              <option value="">-- 上司を選択 --</option>
+              {allUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.role === "manager" ? "管理職" : u.department || "一般"})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <button
+              type="submit"
+              disabled={!selectedSubordinateId || !selectedSupervisorId}
+              className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold transition-colors shadow-sm disabled:opacity-50"
+            >
+              関係を紐付ける
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* 現在の組織リレーション一覧 */}
+      <div className="bg-white dark:bg-[#121824] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-6">
+        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-4">全社員の上司・部下設定状況</h2>
+
+        {isLoading ? (
+          <div className="text-center py-12 text-slate-400">読み込み中...</div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {profiles.map((p) => (
+              <div key={p.id} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="w-64">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-900">{p.name}</span>
+                    <span className="text-xs text-slate-500">({p.department})</span>
+                  </div>
+                  <span className="text-[11px] text-slate-400 font-mono">{p.email}</span>
+                </div>
+
+                {/* 上司リスト */}
+                <div className="flex-1">
+                  <div className="text-xs font-semibold text-slate-500 mb-1">設定中の上司 (N名):</div>
+                  {p.supervisors.length === 0 ? (
+                    <span className="text-xs text-slate-400 italic">上司なし（直属リーダー未割当）</span>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {p.supervisors.map((s) => (
+                        <span
+                          key={s.id}
+                          className="inline-flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs px-2.5 py-1 rounded-lg"
+                        >
+                          <span className="font-semibold">{s.name}</span>
+                          <span className="text-[10px] text-indigo-600">({s.department})</span>
+                          <button
+                            onClick={() => handleUnassign(p.id, s.id)}
+                            className="text-indigo-400 hover:text-red-600 p-0.5"
+                            title="解除"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

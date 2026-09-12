@@ -1,0 +1,1771 @@
+export interface SkillItem {
+  id: number;
+  skill_id: number;
+  title: string;
+  point: number;
+}
+
+export interface SkillThreshold {
+  id: number;
+  skill_id: number;
+  level: number;
+  min_point: number;
+  max_point: number;
+}
+
+export interface Skill {
+  id: number;
+  name: string;
+  description?: string;
+  category_id: number;
+  items: SkillItem[];
+  thresholds: SkillThreshold[];
+}
+
+export interface SkillCategory {
+  id: number;
+  name: string;
+  sort_order: number;
+  skills: Skill[];
+}
+
+export interface JobTypeSkill {
+  id: number;
+  job_type_id: number;
+  skill_id: number;
+  target_level: number;
+  skill_name?: string;
+}
+
+export interface JobType {
+  id: number;
+  name: string;
+  description?: string;
+  benchmarks: JobTypeSkill[];
+}
+
+export interface Certification {
+  id: number;
+  name: string;
+  issuer?: string;
+}
+
+export interface UserCertification {
+  id: number;
+  certification_id: number;
+  name: string;
+  issuer?: string;
+  acquired_date?: string;
+}
+
+export interface UserSkillSummary {
+  skill_id: number;
+  skill_name: string;
+  category_id: number;
+  category_name: string;
+  level: number;
+  total_point?: number | null;
+  checked_item_ids?: number[] | null;
+}
+
+export interface SupervisorSimple {
+  id: number;
+  name: string;
+  email: string;
+  department?: string;
+  role: string;
+  is_mentor?: boolean;
+}
+
+export interface MentorGratitude {
+  id: number;
+  sender_id: number;
+  sender_name: string;
+  mentor_id: number;
+  badge_type: string;
+  message: string;
+  created_at: string;
+}
+
+export interface UserPublicProfile {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  department?: string;
+  target_job_type_id?: number | null;
+  target_job_type_name?: string | null;
+  target_career_notes?: string | null;
+  is_mentor: boolean;
+  teams_id?: string | null;
+  certifications: UserCertification[];
+  skills: UserSkillSummary[];
+  has_full_access: boolean;
+  supervisors: SupervisorSimple[];
+  subordinates: SupervisorSimple[];
+  received_gratitudes: MentorGratitude[];
+  earned_badges?: UserBadge[];
+}
+
+export interface SkillDistribution {
+  skill_name: string;
+  category_name: string;
+  avg_level: number;
+  level_counts: Record<number, number>;
+}
+
+export interface JobTypeCapability {
+  job_type_name: string;
+  aspiring_count: number;
+  avg_readiness_pct: number;
+}
+
+export interface AnalyticsSummary {
+  total_employees: number;
+  total_mentors: number;
+  total_gratitude_badges: number;
+  skill_distributions: SkillDistribution[];
+  job_capabilities: JobTypeCapability[];
+  department_skill_averages: Record<string, Record<string, number>>;
+}
+
+export function getApiBase(): string {
+  if (process.env.NEXT_PUBLIC_API_BASE) return process.env.NEXT_PUBLIC_API_BASE;
+  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      return "http://127.0.0.1:8000";
+    }
+    // 本番環境（Cloud Run / AWS / 社内サーバー等）では同一オリジン相対パス（Next.js Rewrites経由）
+    return "";
+  }
+  return process.env.BACKEND_URL || "http://127.0.0.1:8000";
+}
+
+const API_BASE = getApiBase();
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const authHeaders: Record<string, string> = {};
+  if (typeof window !== "undefined") {
+    const token = localStorage.getItem("currere_token");
+    if (token) {
+      authHeaders["Authorization"] = `Bearer ${token}`;
+    }
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders,
+      ...options.headers,
+    },
+    ...options,
+  });
+
+  if (!res.ok) {
+    let detail = "APIエラーが発生しました";
+    try {
+      const err = await res.json();
+      if (err.detail) detail = err.detail;
+    } catch {
+      detail = res.statusText;
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  return res.json();
+}
+
+export async function fetchUsers(): Promise<SupervisorSimple[]> {
+  return request<SupervisorSimple[]>("/api/users");
+}
+
+export async function fetchUserProfile(targetId: number, viewerId: number): Promise<UserPublicProfile> {
+  return request<UserPublicProfile>(`/api/users/${targetId}?viewer_id=${viewerId}`);
+}
+
+export async function updateUserProfile(
+  userId: number,
+  viewerId: number,
+  payload: {
+    target_job_type_id?: number;
+    target_career_notes?: string;
+    is_mentor?: boolean;
+    teams_id?: string;
+  }
+): Promise<UserPublicProfile> {
+  return request<UserPublicProfile>(`/api/users/${userId}/profile?viewer_id=${viewerId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateSkillChecks(
+  userId: number,
+  viewerId: number,
+  skillId: number,
+  checkedItemIds: number[]
+): Promise<UserPublicProfile> {
+  return request<UserPublicProfile>(`/api/users/${userId}/skills/check?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify({ skill_id: skillId, checked_item_ids: checkedItemIds }),
+  });
+}
+
+export async function fetchSkillCategories(): Promise<SkillCategory[]> {
+  return request<SkillCategory[]>("/api/skills/categories");
+}
+
+export async function fetchJobTypes(): Promise<JobType[]> {
+  return request<JobType[]>("/api/job-types");
+}
+
+export async function fetchCertifications(): Promise<Certification[]> {
+  return request<Certification[]>("/api/certifications");
+}
+
+export async function addUserCertification(
+  userId: number,
+  viewerId: number,
+  certificationId: number,
+  acquiredDate?: string
+): Promise<UserPublicProfile> {
+  return request<UserPublicProfile>(`/api/users/${userId}/certifications?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify({ certification_id: certificationId, acquired_date: acquiredDate || null }),
+  });
+}
+
+export async function deleteUserCertification(
+  userId: number,
+  viewerId: number,
+  userCertId: number
+): Promise<UserPublicProfile> {
+  return request<UserPublicProfile>(`/api/users/${userId}/certifications/${userCertId}?viewer_id=${viewerId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function searchTalent(
+  viewerId: number,
+  filters: {
+    keyword?: string;
+    skill_id?: number;
+    min_level?: number;
+    certification_id?: number;
+    is_mentor_only?: boolean;
+    department?: string;
+  }
+): Promise<UserPublicProfile[]> {
+  const params = new URLSearchParams({ viewer_id: viewerId.toString() });
+  if (filters.keyword) params.append("keyword", filters.keyword);
+  if (filters.skill_id) params.append("skill_id", filters.skill_id.toString());
+  if (filters.min_level) params.append("min_level", filters.min_level.toString());
+  if (filters.certification_id) params.append("certification_id", filters.certification_id.toString());
+  if (filters.is_mentor_only) params.append("is_mentor_only", "true");
+  if (filters.department) params.append("department", filters.department);
+
+  return request<UserPublicProfile[]>(`/api/talent?${params.toString()}`);
+}
+
+export async function fetchAllSupervisorRelations(viewerId: number): Promise<UserPublicProfile[]> {
+  return request<UserPublicProfile[]>(`/api/supervisors/relations?viewer_id=${viewerId}`);
+}
+
+export async function assignSupervisor(subordinateId: number, supervisorId: number, viewerId: number) {
+  return request<{ message: string }>(`/api/supervisors/assign?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify({ subordinate_id: subordinateId, supervisor_id: supervisorId }),
+  });
+}
+
+export async function unassignSupervisor(subordinateId: number, supervisorId: number, viewerId: number) {
+  return request<{ message: string }>(`/api/supervisors/unassign?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify({ subordinate_id: subordinateId, supervisor_id: supervisorId }),
+  });
+}
+
+export async function sendMentorGratitude(
+  senderId: number,
+  mentorId: number,
+  badgeType: string,
+  message: string
+): Promise<MentorGratitude> {
+  return request<MentorGratitude>(`/api/mentors/gratitude?sender_id=${senderId}`, {
+    method: "POST",
+    body: JSON.stringify({ mentor_id: mentorId, badge_type: badgeType, message: message }),
+  });
+}
+
+export async function fetchAnalyticsSummary(viewerId: number): Promise<AnalyticsSummary> {
+  return request<AnalyticsSummary>(`/api/analytics/summary?viewer_id=${viewerId}`);
+}
+
+// ==========================================
+// Phase 2: LMS 学習機能 型定義 ＆ API クライアント
+// ==========================================
+
+export interface Badge {
+  id: number;
+  course_id?: number | null;
+  name: string;
+  badge_tier: "bronze" | "silver" | "gold";
+  icon_type: string;
+  description?: string | null;
+}
+
+export interface UserBadge {
+  id: number;
+  badge_id: number;
+  badge: Badge;
+  earned_at: string;
+}
+
+export interface QuizChoice {
+  id: number;
+  question_id: number;
+  choice_text: string;
+  sort_order: number;
+}
+
+export interface QuizQuestion {
+  id: number;
+  quiz_id: number;
+  question_text: string;
+  sort_order: number;
+  choices: QuizChoice[];
+}
+
+export interface CourseQuiz {
+  id: number;
+  course_id: number;
+  title: string;
+  passing_percentage: number;
+  questions: QuizQuestion[];
+}
+
+export interface QuizEvaluationItem {
+  question_id: number;
+  question_text: string;
+  user_choice_id: number;
+  correct_choice_id: number;
+  is_correct: boolean;
+  explanation?: string | null;
+}
+
+export interface SkillLevelChangeReport {
+  skill_id: number;
+  skill_name: string;
+  previous_level: number;
+  new_level: number;
+  previous_point: number;
+  new_point: number;
+  unlocked_item_title?: string | null;
+}
+
+export interface QuizSubmissionResponse {
+  quiz_id: number;
+  course_id: number;
+  score_percentage: number;
+  passing_percentage: number;
+  is_passed: boolean;
+  evaluations: QuizEvaluationItem[];
+  badge_earned?: Badge | null;
+  skill_updates: SkillLevelChangeReport[];
+}
+
+export interface LessonSummary {
+  id: number;
+  course_id: number;
+  title: string;
+  sort_order: number;
+  content_type: "markdown" | "video" | "slide" | string;
+  is_completed: boolean;
+}
+
+export interface LessonDetail {
+  id: number;
+  course_id: number;
+  title: string;
+  sort_order: number;
+  content_type: "markdown" | "video" | "slide" | string;
+  content_body?: string | null;
+  media_url?: string | null;
+  is_completed: boolean;
+  linked_skill_item_id?: number | null;
+}
+
+export interface LessonCompleteResponse {
+  lesson_id: number;
+  is_completed: boolean;
+  course_completed: boolean;
+  badge_earned?: Badge | null;
+  skill_updates: SkillLevelChangeReport[];
+}
+
+export interface CourseDetail {
+  id: number;
+  title: string;
+  description?: string | null;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  difficulty_level: string;
+  estimated_minutes: number;
+  sort_order: number;
+  lessons: LessonSummary[];
+  has_quiz: boolean;
+  passing_percentage?: number | null;
+  badge?: Badge | null;
+  user_status: "not_started" | "in_progress" | "completed";
+  completed_lessons_count: number;
+  total_lessons_count: number;
+  progress_percentage: number;
+}
+
+export interface LearningTrack {
+  id: number;
+  title: string;
+  description?: string | null;
+  icon_name: string;
+  target_job_type_id?: number | null;
+  target_job_type_name?: string | null;
+  sort_order: number;
+  courses: CourseDetail[];
+  total_courses_count: number;
+  completed_courses_count: number;
+  progress_percentage: number;
+}
+
+export async function fetchLearningTracks(viewerId?: number): Promise<LearningTrack[]> {
+  const url = viewerId ? `/api/tracks?viewer_id=${viewerId}` : `/api/tracks`;
+  return request<LearningTrack[]>(url);
+}
+
+export async function fetchCourseDetail(courseId: number, viewerId?: number): Promise<CourseDetail> {
+  const url = viewerId ? `/api/courses/${courseId}?viewer_id=${viewerId}` : `/api/courses/${courseId}`;
+  return request<CourseDetail>(url);
+}
+
+export async function fetchLessonDetail(lessonId: number, viewerId?: number): Promise<LessonDetail> {
+  const url = viewerId ? `/api/lessons/${lessonId}?viewer_id=${viewerId}` : `/api/lessons/${lessonId}`;
+  return request<LessonDetail>(url);
+}
+
+export async function completeLesson(lessonId: number, viewerId: number): Promise<LessonCompleteResponse> {
+  return request<LessonCompleteResponse>(`/api/lessons/${lessonId}/complete?viewer_id=${viewerId}`, {
+    method: "POST",
+  });
+}
+
+export async function fetchCourseQuiz(courseId: number): Promise<CourseQuiz> {
+  return request<CourseQuiz>(`/api/courses/${courseId}/quiz`);
+}
+
+export async function submitCourseQuiz(
+  courseId: number,
+  answers: { question_id: number; choice_id: number }[],
+  viewerId: number
+): Promise<QuizSubmissionResponse> {
+  return request<QuizSubmissionResponse>(`/api/courses/${courseId}/quiz/submit?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify({ answers }),
+  });
+}
+
+export async function fetchUserBadges(userId: number): Promise<UserBadge[]> {
+  return request<UserBadge[]>(`/api/users/${userId}/badges`);
+}
+
+
+// ==========================================
+// Phase 3: CMS (コース作成・編集) Interfaces & APIs
+// ==========================================
+
+export interface CourseAdminSummary {
+  id: number;
+  title: string;
+  description?: string | null;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  difficulty_level: string;
+  estimated_minutes: number;
+  sort_order: number;
+  is_published: boolean;
+  is_archived: boolean;
+  author_id?: number | null;
+  author_name?: string | null;
+  track_id?: number | null;
+  track_title?: string | null;
+  lessons_count: number;
+  has_quiz: boolean;
+  has_badge: boolean;
+  badge_tier?: string | null;
+  badge_name?: string | null;
+  linked_skill_item_id?: number | null;
+  linked_skill_item_title?: string | null;
+}
+
+export interface QuizChoiceAdmin {
+  id?: number | null;
+  choice_text: string;
+  is_correct: boolean;
+  sort_order: number;
+}
+
+export interface QuizQuestionAdmin {
+  id?: number | null;
+  question_text: string;
+  explanation?: string | null;
+  sort_order: number;
+  choices: QuizChoiceAdmin[];
+}
+
+export interface QuizAdminUpsertInput {
+  title: string;
+  passing_percentage: number;
+  questions: QuizQuestionAdmin[];
+}
+
+export interface BadgeAdminUpsertInput {
+  name: string;
+  badge_tier: "bronze" | "silver" | "gold";
+  icon_type: string;
+  description?: string | null;
+}
+
+export interface CourseAdminDetail {
+  id: number;
+  title: string;
+  description?: string | null;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  difficulty_level: string;
+  estimated_minutes: number;
+  sort_order: number;
+  is_published: boolean;
+  is_archived: boolean;
+  author_id?: number | null;
+  author_name?: string | null;
+  track_id?: number | null;
+  track_title?: string | null;
+  linked_skill_item_id?: number | null;
+  linked_skill_item_title?: string | null;
+  lessons: LessonDetail[];
+  quiz?: QuizAdminUpsertInput | null;
+  badge?: Badge | null;
+}
+
+export interface CmsDashboardResponse {
+  total_courses: number;
+  published_courses: number;
+  draft_courses: number;
+  total_lessons: number;
+  badge_courses: number;
+  courses: CourseAdminSummary[];
+}
+
+export interface CourseCreateInput {
+  title: string;
+  description?: string | null;
+  skill_id?: number | null;
+  difficulty_level: string;
+  estimated_minutes: number;
+  sort_order?: number;
+  is_published?: boolean;
+  linked_skill_item_id?: number | null;
+  track_id?: number | null;
+}
+
+export interface CourseUpdateInput {
+  title?: string;
+  description?: string | null;
+  skill_id?: number | null;
+  difficulty_level?: string;
+  estimated_minutes?: number;
+  sort_order?: number;
+  is_published?: boolean;
+  is_archived?: boolean;
+  linked_skill_item_id?: number | null;
+  track_id?: number | null;
+}
+
+export interface LessonCreateInput {
+  title: string;
+  sort_order?: number;
+  content_type: string;
+  content_body?: string | null;
+  media_url?: string | null;
+  is_published?: boolean;
+  linked_skill_item_id?: number | null;
+}
+
+export interface LessonUpdateInput {
+  title?: string;
+  sort_order?: number;
+  content_type?: string;
+  content_body?: string | null;
+  media_url?: string | null;
+  is_published?: boolean;
+  linked_skill_item_id?: number | null;
+}
+
+export async function fetchCmsDashboard(viewerId: number): Promise<CmsDashboardResponse> {
+  return request<CmsDashboardResponse>(`/api/cms/dashboard?viewer_id=${viewerId}`);
+}
+
+export async function fetchCmsTracks(viewerId: number): Promise<LearningTrack[]> {
+  return request<LearningTrack[]>(`/api/cms/tracks?viewer_id=${viewerId}`);
+}
+
+export async function fetchCmsCourseDetail(courseId: number, viewerId: number): Promise<CourseAdminDetail> {
+  return request<CourseAdminDetail>(`/api/cms/courses/${courseId}?viewer_id=${viewerId}`);
+}
+
+export async function createCmsCourse(data: CourseCreateInput, viewerId: number): Promise<CourseAdminDetail> {
+  return request<CourseAdminDetail>(`/api/cms/courses?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateCmsCourse(
+  courseId: number,
+  data: CourseUpdateInput,
+  viewerId: number
+): Promise<CourseAdminDetail> {
+  return request<CourseAdminDetail>(`/api/cms/courses/${courseId}?viewer_id=${viewerId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function toggleCmsCoursePublish(
+  courseId: number,
+  viewerId: number
+): Promise<{ message: string; is_published: boolean }> {
+  return request<{ message: string; is_published: boolean }>(
+    `/api/cms/courses/${courseId}/publish?viewer_id=${viewerId}`,
+    {
+      method: "PATCH",
+    }
+  );
+}
+
+export async function archiveCmsCourse(
+  courseId: number,
+  viewerId: number
+): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/cms/courses/${courseId}?viewer_id=${viewerId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function unarchiveCmsCourse(
+  courseId: number,
+  viewerId: number
+): Promise<{ message: string; is_archived: boolean; is_published: boolean }> {
+  return request<{ message: string; is_archived: boolean; is_published: boolean }>(
+    `/api/cms/courses/${courseId}/unarchive?viewer_id=${viewerId}`,
+    {
+      method: "POST",
+    }
+  );
+}
+
+export async function createCmsLesson(
+  courseId: number,
+  data: LessonCreateInput,
+  viewerId: number
+): Promise<LessonDetail> {
+  return request<LessonDetail>(`/api/cms/courses/${courseId}/lessons?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateCmsLesson(
+  lessonId: number,
+  data: LessonUpdateInput,
+  viewerId: number
+): Promise<LessonDetail> {
+  return request<LessonDetail>(`/api/cms/lessons/${lessonId}?viewer_id=${viewerId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function reorderCmsLessons(
+  courseId: number,
+  lessonIds: number[],
+  viewerId: number
+): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/cms/courses/${courseId}/lessons/reorder?viewer_id=${viewerId}`, {
+    method: "PUT",
+    body: JSON.stringify({ lesson_ids: lessonIds }),
+  });
+}
+
+export async function deleteCmsLesson(
+  lessonId: number,
+  viewerId: number
+): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/cms/lessons/${lessonId}?viewer_id=${viewerId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchCmsQuiz(courseId: number, viewerId: number): Promise<QuizAdminUpsertInput | null> {
+  return request<QuizAdminUpsertInput | null>(`/api/cms/courses/${courseId}/quiz?viewer_id=${viewerId}`);
+}
+
+export async function upsertCmsQuiz(
+  courseId: number,
+  data: QuizAdminUpsertInput,
+  viewerId: number
+): Promise<QuizAdminUpsertInput> {
+  return request<QuizAdminUpsertInput>(`/api/cms/courses/${courseId}/quiz?viewer_id=${viewerId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function upsertCmsBadge(
+  courseId: number,
+  data: BadgeAdminUpsertInput,
+  viewerId: number
+): Promise<Badge> {
+  return request<Badge>(`/api/cms/courses/${courseId}/badge?viewer_id=${viewerId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteCmsBadge(
+  courseId: number,
+  viewerId: number
+): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/cms/courses/${courseId}/badge?viewer_id=${viewerId}`, {
+    method: "DELETE",
+  });
+}
+
+
+// ==========================================
+// Phase 4: ナレッジプラットフォーム（技術記事 ＆ プログラムストレージ）
+// ==========================================
+
+export interface ArticleSummary {
+  id: number;
+  title: string;
+  excerpt: string;
+  author_id: number;
+  author_name: string;
+  author_job_type?: string | null;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  is_published: boolean;
+  tags?: string[];
+  likes_count: number;
+  views_count: number;
+  has_liked: boolean;
+  has_bookmarked?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ArticleDetail extends ArticleSummary {
+  content: string;
+}
+
+export interface ArticleCreateInput {
+  title: string;
+  content: string;
+  skill_id?: number | null;
+  is_published?: boolean;
+  tags?: string[];
+}
+
+export interface ArticleUpdateInput {
+  title?: string;
+  content?: string;
+  skill_id?: number | null;
+  is_published?: boolean;
+  tags?: string[];
+}
+
+export interface ArticleLikeResult {
+  article_id: number;
+  likes_count: number;
+  has_liked: boolean;
+}
+
+export interface KnowledgeRankingItem {
+  id: number;
+  title: string;
+  author_id: number;
+  author_name: string;
+  likes_count: number;
+  views_count: number;
+  score: number;
+  tags: string[];
+  created_at: string;
+}
+
+export interface KnowledgeTagSummary {
+  tag: string;
+  count: number;
+}
+
+export interface KnowledgeContributorBadge {
+  user_id: number;
+  user_name: string;
+  article_count: number;
+  total_likes: number;
+  tier: "rookie" | "specialist" | "evangelist" | "none";
+  label: string;
+}
+
+export interface CodeSnippet {
+  id: number;
+  title: string;
+  description?: string | null;
+  filename: string;
+  language: string;
+  code_content: string;
+  author_id: number;
+  author_name: string;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  is_public: boolean;
+  has_bookmarked?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CodeSnippetCreateInput {
+  title: string;
+  description?: string | null;
+  filename: string;
+  language: string;
+  code_content: string;
+  skill_id?: number | null;
+  is_public?: boolean;
+}
+
+export interface CodeSnippetUpdateInput {
+  title?: string;
+  description?: string | null;
+  filename?: string;
+  language?: string;
+  code_content?: string;
+  skill_id?: number | null;
+  is_public?: boolean;
+}
+
+// 記事API
+export async function fetchArticles(params?: {
+  viewerId?: number;
+  skillId?: number;
+  tag?: string;
+  query?: string;
+  sortBy?: "latest" | "popular" | "my";
+  authorId?: number;
+}): Promise<ArticleSummary[]> {
+  const queryParts: string[] = [];
+  if (params?.viewerId) queryParts.push(`viewer_id=${params.viewerId}`);
+  if (params?.skillId) queryParts.push(`skill_id=${params.skillId}`);
+  if (params?.tag) queryParts.push(`tag=${encodeURIComponent(params.tag)}`);
+  if (params?.query) queryParts.push(`query=${encodeURIComponent(params.query)}`);
+  if (params?.sortBy) queryParts.push(`sort_by=${params.sortBy}`);
+  if (params?.authorId) queryParts.push(`author_id=${params.authorId}`);
+  const q = queryParts.length > 0 ? `?${queryParts.join("&")}` : "";
+  return request<ArticleSummary[]>(`/api/articles${q}`);
+}
+
+export async function fetchKnowledgeRanking(limit = 5): Promise<KnowledgeRankingItem[]> {
+  return request<KnowledgeRankingItem[]>(`/api/articles/ranking?limit=${limit}`);
+}
+
+export async function fetchKnowledgeTags(limit = 15): Promise<KnowledgeTagSummary[]> {
+  return request<KnowledgeTagSummary[]>(`/api/articles/tags?limit=${limit}`);
+}
+
+export async function fetchKnowledgeContributorBadge(userId: number): Promise<KnowledgeContributorBadge> {
+  return request<KnowledgeContributorBadge>(`/api/articles/badge/${userId}`);
+}
+
+export async function fetchArticleDetail(articleId: number, viewerId?: number): Promise<ArticleDetail> {
+  const q = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<ArticleDetail>(`/api/articles/${articleId}${q}`);
+}
+
+export async function createArticle(data: ArticleCreateInput, viewerId: number): Promise<ArticleDetail> {
+  return request<ArticleDetail>(`/api/articles?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateArticle(articleId: number, data: ArticleUpdateInput, viewerId: number): Promise<ArticleDetail> {
+  return request<ArticleDetail>(`/api/articles/${articleId}?viewer_id=${viewerId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteArticle(articleId: number, viewerId: number): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/articles/${articleId}?viewer_id=${viewerId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function toggleArticleLike(articleId: number, viewerId: number): Promise<ArticleLikeResult> {
+  return request<ArticleLikeResult>(`/api/articles/${articleId}/like?viewer_id=${viewerId}`, {
+    method: "POST",
+  });
+}
+
+// スニペットAPI
+export async function fetchCodeSnippets(params?: {
+  viewerId?: number;
+  skillId?: number;
+  language?: string;
+  query?: string;
+  authorId?: number;
+}): Promise<CodeSnippet[]> {
+  const queryParts: string[] = [];
+  if (params?.viewerId) queryParts.push(`viewer_id=${params.viewerId}`);
+  if (params?.skillId) queryParts.push(`skill_id=${params.skillId}`);
+  if (params?.language) queryParts.push(`language=${encodeURIComponent(params.language)}`);
+  if (params?.query) queryParts.push(`query=${encodeURIComponent(params.query)}`);
+  if (params?.authorId) queryParts.push(`author_id=${params.authorId}`);
+  const q = queryParts.length > 0 ? `?${queryParts.join("&")}` : "";
+  return request<CodeSnippet[]>(`/api/snippets${q}`);
+}
+
+export async function createCodeSnippet(data: CodeSnippetCreateInput, viewerId: number): Promise<CodeSnippet> {
+  return request<CodeSnippet>(`/api/snippets?viewer_id=${viewerId}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateCodeSnippet(snippetId: number, data: CodeSnippetUpdateInput, viewerId: number): Promise<CodeSnippet> {
+  return request<CodeSnippet>(`/api/snippets/${snippetId}?viewer_id=${viewerId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteCodeSnippet(snippetId: number, viewerId: number): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/snippets/${snippetId}?viewer_id=${viewerId}`, {
+    method: "DELETE",
+  });
+}
+
+// ==========================================
+// Phase 5: 統合アナリティクス（3大ダッシュボード）
+// ==========================================
+
+export interface DepartmentReadiness {
+  department_name: string;
+  member_count: number;
+  avg_readiness_pct: number;
+  category_averages: Record<string, number>;
+}
+
+export interface CourseLearningAnalytics {
+  course_id: number;
+  course_title: string;
+  track_title?: string | null;
+  skill_name?: string | null;
+  difficulty_level: string;
+  enrolled_count: number;
+  completed_count: number;
+  completion_rate_pct: number;
+  badge_name?: string | null;
+  badge_awarded_count: number;
+}
+
+export interface LearningTrackAnalytics {
+  track_id: number;
+  track_title: string;
+  courses_count: number;
+  avg_completion_pct: number;
+}
+
+export interface KnowledgeContributor {
+  user_id: number;
+  name: string;
+  department?: string | null;
+  role: string;
+  articles_count: number;
+  snippets_count: number;
+  likes_received: number;
+  views_received: number;
+  contribution_score: number;
+  rank: number;
+}
+
+export interface KnowledgeArticlePopular {
+  id: number;
+  title: string;
+  author_name: string;
+  skill_name?: string | null;
+  likes_count: number;
+  views_count: number;
+  created_at: string;
+}
+
+export interface OrganizationAnalytics {
+  total_employees: number;
+  total_mentors: number;
+  total_gratitude_badges: number;
+  skill_distributions: SkillDistribution[];
+  job_capabilities: JobTypeCapability[];
+  department_readiness: DepartmentReadiness[];
+  department_skill_averages: Record<string, Record<string, number>>;
+}
+
+export interface LearningAnalytics {
+  total_enrollments: number;
+  total_completions: number;
+  overall_completion_rate_pct: number;
+  total_badges_earned: number;
+  course_rankings: CourseLearningAnalytics[];
+  track_analytics: LearningTrackAnalytics[];
+}
+
+export interface KnowledgeAnalytics {
+  total_articles: number;
+  total_snippets: number;
+  total_likes: number;
+  total_views: number;
+  top_contributors: KnowledgeContributor[];
+  popular_articles: KnowledgeArticlePopular[];
+  mvp_author_name?: string | null;
+  mvp_likes_name?: string | null;
+  mvp_snippet_name?: string | null;
+}
+
+export interface AnalyticsDashboardResponse {
+  organization: OrganizationAnalytics;
+  learning: LearningAnalytics;
+  knowledge: KnowledgeAnalytics;
+}
+
+export async function fetchAnalyticsDashboard(viewerId: number): Promise<AnalyticsDashboardResponse> {
+  return request<AnalyticsDashboardResponse>(`/api/analytics/dashboard?viewer_id=${viewerId}`);
+}
+
+// ==========================================
+// Phase 6: 認証（Auth / Login / Me）
+// ==========================================
+
+export interface AuthUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  department?: string | null;
+  is_mentor: boolean;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+export async function loginApi(email: string, password: string): Promise<TokenResponse> {
+  return request<TokenResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function fetchMeApi(): Promise<AuthUser> {
+  return request<AuthUser>("/api/auth/me");
+}
+
+// ==========================================
+// Phase 7: 社内通知・アクティビティベル
+// ==========================================
+
+export interface NotificationItem {
+  id: number;
+  user_id: number;
+  sender_id?: number | null;
+  sender_name?: string | null;
+  notification_type: "article_like" | "mentor_gratitude" | "badge_earned" | "course_published" | string;
+  title: string;
+  message: string;
+  link_url?: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationListResponse {
+  notifications: NotificationItem[];
+  unread_count: number;
+}
+
+export async function fetchNotifications(viewerId?: number): Promise<NotificationListResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<NotificationListResponse>(`/api/notifications${query}`);
+}
+
+export async function markNotificationAsRead(
+  notificationId: number,
+  viewerId?: number
+): Promise<{ success: boolean; message: string }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ success: boolean; message: string }>(`/api/notifications/${notificationId}/read${query}`, {
+    method: "POST",
+  });
+}
+
+export async function markAllNotificationsAsRead(
+  viewerId?: number
+): Promise<{ success: boolean; message: string; read_count: number }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ success: boolean; message: string; read_count: number }>(`/api/notifications/read-all${query}`, {
+    method: "POST",
+  });
+}
+
+
+// ==========================================
+// Phase 8: ブックマーク（お気に入り） API
+// ==========================================
+
+export interface BookmarkItem {
+  id: number;
+  target_type: "article" | "snippet";
+  target_id: number;
+  title: string;
+  description?: string | null;
+  author_name: string;
+  skill_name?: string | null;
+  detail_url: string;
+  extra_info?: string | null;
+  created_at: string;
+}
+
+export interface BookmarkListResponse {
+  bookmarks: BookmarkItem[];
+  total_count: number;
+}
+
+export interface BookmarkToggleResult {
+  target_type: string;
+  target_id: number;
+  has_bookmarked: boolean;
+}
+
+export async function fetchBookmarks(
+  viewerId?: number,
+  targetType?: "article" | "snippet"
+): Promise<BookmarkListResponse> {
+  const queryParts: string[] = [];
+  if (viewerId) queryParts.push(`viewer_id=${viewerId}`);
+  if (targetType) queryParts.push(`target_type=${targetType}`);
+  const q = queryParts.length > 0 ? `?${queryParts.join("&")}` : "";
+  return request<BookmarkListResponse>(`/api/bookmarks${q}`);
+}
+
+export async function toggleBookmark(
+  targetType: "article" | "snippet",
+  targetId: number,
+  viewerId?: number
+): Promise<BookmarkToggleResult> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<BookmarkToggleResult>(`/api/bookmarks/toggle${query}`, {
+    method: "POST",
+    body: JSON.stringify({
+      target_type: targetType,
+      target_id: targetId,
+    }),
+  });
+}
+
+
+// ==========================================
+// Phase 9: スキル項目・職種要件 CMS API
+// ==========================================
+
+export interface SkillCategoryCreateInput {
+  name: string;
+  sort_order?: number;
+}
+
+export interface SkillCategoryUpdateInput {
+  name?: string;
+  sort_order?: number;
+}
+
+export interface SkillCreateInput {
+  category_id: number;
+  name: string;
+  description?: string;
+}
+
+export interface SkillUpdateInput {
+  category_id?: number;
+  name?: string;
+  description?: string;
+}
+
+export interface SkillItemCreateInput {
+  title: string;
+  point: number;
+}
+
+export interface SkillItemUpdateInput {
+  title?: string;
+  point?: number;
+}
+
+export interface SkillThresholdUpsertItem {
+  level: number;
+  min_point: number;
+  max_point: number;
+}
+
+export interface JobTypeCreateInput {
+  name: string;
+  description?: string;
+}
+
+export interface JobTypeUpdateInput {
+  name?: string;
+  description?: string;
+}
+
+export interface JobTypeBenchmarkInput {
+  skill_id: number;
+  target_level: number;
+}
+
+// 1. スキルカテゴリ CMS
+export async function createSkillCategory(
+  data: SkillCategoryCreateInput,
+  viewerId?: number
+): Promise<SkillCategory> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<SkillCategory>(`/api/cms/skill-categories${query}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateSkillCategory(
+  id: number,
+  data: SkillCategoryUpdateInput,
+  viewerId?: number
+): Promise<SkillCategory> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<SkillCategory>(`/api/cms/skill-categories/${id}${query}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteSkillCategory(
+  id: number,
+  viewerId?: number
+): Promise<{ message: string }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string }>(`/api/cms/skill-categories/${id}${query}`, {
+    method: "DELETE",
+  });
+}
+
+// 2. スキル CMS
+export async function createSkill(
+  data: SkillCreateInput,
+  viewerId?: number
+): Promise<Skill> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<Skill>(`/api/cms/skills${query}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateSkill(
+  id: number,
+  data: SkillUpdateInput,
+  viewerId?: number
+): Promise<Skill> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<Skill>(`/api/cms/skills/${id}${query}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteSkill(
+  id: number,
+  viewerId?: number
+): Promise<{ message: string }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string }>(`/api/cms/skills/${id}${query}`, {
+    method: "DELETE",
+  });
+}
+
+// 3. スキル項目 (SkillItem) CMS
+export async function createSkillItem(
+  skillId: number,
+  data: SkillItemCreateInput,
+  viewerId?: number
+): Promise<SkillItem> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<SkillItem>(`/api/cms/skills/${skillId}/items${query}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateSkillItem(
+  itemId: number,
+  data: SkillItemUpdateInput,
+  viewerId?: number
+): Promise<SkillItem> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<SkillItem>(`/api/cms/skill-items/${itemId}${query}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteSkillItem(
+  itemId: number,
+  viewerId?: number
+): Promise<{ message: string }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string }>(`/api/cms/skill-items/${itemId}${query}`, {
+    method: "DELETE",
+  });
+}
+
+// 4. スキル判定閾値 (SkillThreshold) CMS
+export async function upsertSkillThresholds(
+  skillId: number,
+  thresholds: SkillThresholdUpsertItem[],
+  viewerId?: number
+): Promise<SkillThreshold[]> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<SkillThreshold[]>(`/api/cms/skills/${skillId}/thresholds${query}`, {
+    method: "PUT",
+    body: JSON.stringify({ thresholds }),
+  });
+}
+
+// 5. 職種 (JobType) CMS
+export async function createJobType(
+  data: JobTypeCreateInput,
+  viewerId?: number
+): Promise<JobType> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<JobType>(`/api/cms/job-types${query}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateJobType(
+  id: number,
+  data: JobTypeUpdateInput,
+  viewerId?: number
+): Promise<JobType> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<JobType>(`/api/cms/job-types/${id}${query}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteJobType(
+  id: number,
+  viewerId?: number
+): Promise<{ message: string }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string }>(`/api/cms/job-types/${id}${query}`, {
+    method: "DELETE",
+  });
+}
+
+// 6. 職種目標ベンチマーク (JobTypeSkill) CMS
+export async function upsertJobTypeBenchmarks(
+  jobTypeId: number,
+  benchmarks: JobTypeBenchmarkInput[],
+  viewerId?: number
+): Promise<JobTypeSkill[]> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<JobTypeSkill[]>(`/api/cms/job-types/${jobTypeId}/benchmarks${query}`, {
+    method: "PUT",
+    body: JSON.stringify({ benchmarks }),
+  });
+}
+
+
+// ==========================================
+// Phase 10: スキルマトリクス & 全社ヒートマップ API
+// ==========================================
+
+export interface SkillMatrixSkillHeader {
+  id: number;
+  name: string;
+  category_id: number;
+  category_name: string;
+}
+
+export interface SkillMatrixCell {
+  skill_id: number;
+  level: number;
+  target_level?: number | null;
+  gap?: number | null;
+}
+
+export interface SkillMatrixRow {
+  user_id: number;
+  user_name: string;
+  email: string;
+  role: string;
+  department: string;
+  target_job_type_id?: number | null;
+  target_job_type_name?: string | null;
+  is_mentor: boolean;
+  avg_level: number;
+  cells: { [skillId: string]: SkillMatrixCell };
+}
+
+export interface SkillCategorySummary {
+  id: number;
+  name: string;
+  skill_count: number;
+}
+
+export interface JobTypeSimple {
+  id: number;
+  name: string;
+}
+
+export interface SkillMatrixResponse {
+  skills: SkillMatrixSkillHeader[];
+  categories: SkillCategorySummary[];
+  rows: SkillMatrixRow[];
+  departments: string[];
+  job_types: JobTypeSimple[];
+  total_users: number;
+}
+
+export interface DepartmentHeatmapCell {
+  department: string;
+  skill_id: number;
+  skill_name: string;
+  category_name: string;
+  avg_level: number;
+  user_count: number;
+}
+
+export interface DepartmentHeatmapResponse {
+  departments: string[];
+  skills: SkillMatrixSkillHeader[];
+  cells: DepartmentHeatmapCell[];
+}
+
+export async function fetchSkillMatrix(
+  viewerId?: number,
+  department?: string,
+  jobTypeId?: number
+): Promise<SkillMatrixResponse> {
+  const q: string[] = [];
+  if (viewerId) q.push(`viewer_id=${viewerId}`);
+  if (department) q.push(`department=${encodeURIComponent(department)}`);
+  if (jobTypeId) q.push(`job_type_id=${jobTypeId}`);
+  const queryStr = q.length > 0 ? `?${q.join("&")}` : "";
+  return request<SkillMatrixResponse>(`/api/matrix/skills${queryStr}`);
+}
+
+export async function fetchDepartmentHeatmap(
+  viewerId?: number
+): Promise<DepartmentHeatmapResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<DepartmentHeatmapResponse>(`/api/matrix/department-heatmap${query}`);
+}
+
+export function getSkillMatrixCsvUrl(
+  viewerId?: number,
+  department?: string,
+  jobTypeId?: number
+): string {
+  const base = getApiBase();
+  const q: string[] = [];
+  if (viewerId) q.push(`viewer_id=${viewerId}`);
+  if (department) q.push(`department=${encodeURIComponent(department)}`);
+  if (jobTypeId) q.push(`job_type_id=${jobTypeId}`);
+  const queryStr = q.length > 0 ? `?${q.join("&")}` : "";
+  return `${base}/api/matrix/export-csv${queryStr}`;
+}
+
+// ==========================================
+// Phase 11 / Step 1: 画像アップロード API
+// ==========================================
+
+export interface UploadImageResponse {
+  url: string;
+  relative_url: string;
+  filename: string;
+  original_name: string;
+  size: number;
+}
+
+export async function uploadImageApi(
+  file: File,
+  viewerId?: number
+): Promise<UploadImageResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (viewerId) {
+    formData.append("viewer_id", String(viewerId));
+  }
+
+  const authHeaders: Record<string, string> = {};
+  if (typeof window !== "undefined") {
+    const token = localStorage.getItem("currere_token");
+    if (token) {
+      authHeaders["Authorization"] = `Bearer ${token}`;
+    }
+  }
+
+  const res = await fetch(`${API_BASE}/api/uploads/image`, {
+    method: "POST",
+    headers: {
+      ...authHeaders,
+    },
+    body: formData,
+  });
+
+  if (!res.ok) {
+    let detail = "画像のアップロードに失敗しました";
+    try {
+      const err = await res.json();
+      if (err.detail) detail = err.detail;
+    } catch {
+      detail = res.statusText;
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  return res.json();
+}
+
+// ==========================================
+// Step 2: 勉強会チーム ＆ イベント API
+// ==========================================
+
+export interface StudyGroupMember {
+  id: number;
+  group_id: number;
+  user_id: number;
+  user_name: string;
+  department?: string | null;
+  avatar_url?: string | null;
+  role: string;
+  joined_at: string;
+}
+
+export interface StudyGroupSummary {
+  id: number;
+  name: string;
+  description: string;
+  category_id?: number | null;
+  category_name?: string | null;
+  leader_id: number;
+  leader_name: string;
+  icon: string;
+  activity_summary?: string | null;
+  chat_channel_url?: string | null;
+  is_active: boolean;
+  member_count: number;
+  upcoming_event_count: number;
+  is_member: boolean;
+  is_leader: boolean;
+  created_at: string;
+}
+
+export interface StudyGroupDetail extends StudyGroupSummary {
+  members: StudyGroupMember[];
+  upcoming_events: StudyEvent[];
+}
+
+export interface StudyGroupCreateInput {
+  name: string;
+  description: string;
+  category_id?: number | null;
+  icon?: string;
+  activity_summary?: string | null;
+  chat_channel_url?: string | null;
+}
+
+export interface StudyEventParticipant {
+  id: number;
+  user_id: number;
+  user_name: string;
+  department?: string | null;
+  registered_at: string;
+}
+
+export interface StudyEvent {
+  id: number;
+  title: string;
+  description: string;
+  event_type: "study" | "lt" | "handson" | "mokumoku" | "cert_prep" | "other" | string;
+  group_id?: number | null;
+  group_name?: string | null;
+  organizer_id: number;
+  organizer_name: string;
+  start_time: string;
+  end_time: string;
+  location_type: "online" | "offline" | "hybrid" | string;
+  location_url?: string | null;
+  capacity?: number | null;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  status?: "upcoming" | "completed" | "canceled" | string;
+  completed_at?: string | null;
+  participant_count: number;
+  is_participating: boolean;
+  is_organizer: boolean;
+  is_full: boolean;
+  participants: StudyEventParticipant[];
+  created_at: string;
+}
+
+export interface StudyEventCreateInput {
+  title: string;
+  description: string;
+  event_type: string;
+  group_id?: number | null;
+  start_time: string;
+  end_time: string;
+  location_type: string;
+  location_url?: string | null;
+  capacity?: number | null;
+  skill_id?: number | null;
+}
+
+export interface StudyEventCompleteResult {
+  event_id: number;
+  status: string;
+  organizer_id: number;
+  organizer_name: string;
+  organizer_points_added: number;
+  participant_points_added: number;
+  participants_updated_count: number;
+  badge_awarded_to_organizer?: string | null;
+  message: string;
+}
+
+export async function fetchStudyGroups(viewerId?: number): Promise<StudyGroupSummary[]> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<StudyGroupSummary[]>(`/api/study-groups${query}`);
+}
+
+export async function fetchStudyGroupDetail(groupId: number, viewerId?: number): Promise<StudyGroupDetail> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<StudyGroupDetail>(`/api/study-groups/${groupId}${query}`);
+}
+
+export async function createStudyGroup(data: StudyGroupCreateInput, viewerId?: number): Promise<StudyGroupSummary> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<StudyGroupSummary>(`/api/study-groups${query}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function joinStudyGroup(groupId: number, viewerId?: number): Promise<{ message: string; is_member: boolean }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string; is_member: boolean }>(`/api/study-groups/${groupId}/join${query}`, {
+    method: "POST",
+  });
+}
+
+export async function leaveStudyGroup(groupId: number, viewerId?: number): Promise<{ message: string; is_member: boolean }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string; is_member: boolean }>(`/api/study-groups/${groupId}/leave${query}`, {
+    method: "POST",
+  });
+}
+
+export async function fetchStudyEvents(params?: {
+  year?: number;
+  month?: number;
+  group_id?: number;
+  skill_id?: number;
+  my_events_only?: boolean;
+  viewer_id?: number;
+}): Promise<StudyEvent[]> {
+  const q: string[] = [];
+  if (params?.year) q.push(`year=${params.year}`);
+  if (params?.month) q.push(`month=${params.month}`);
+  if (params?.group_id) q.push(`group_id=${params.group_id}`);
+  if (params?.skill_id) q.push(`skill_id=${params.skill_id}`);
+  if (params?.my_events_only) q.push(`my_events_only=true`);
+  if (params?.viewer_id) q.push(`viewer_id=${params.viewer_id}`);
+  const queryStr = q.length > 0 ? `?${q.join("&")}` : "";
+  return request<StudyEvent[]>(`/api/study-events${queryStr}`);
+}
+
+export async function fetchStudyEventDetail(eventId: number, viewerId?: number): Promise<StudyEvent> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<StudyEvent>(`/api/study-events/${eventId}${query}`);
+}
+
+export async function createStudyEvent(data: StudyEventCreateInput, viewerId?: number): Promise<StudyEvent> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<StudyEvent>(`/api/study-events${query}`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function toggleStudyEventParticipation(
+  eventId: number,
+  viewerId?: number
+): Promise<{ event_id: number; is_participating: boolean; participant_count: number; is_full: boolean }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ event_id: number; is_participating: boolean; participant_count: number; is_full: boolean }>(
+    `/api/study-events/${eventId}/participate${query}`,
+    {
+      method: "POST",
+    }
+  );
+}
+
+export async function completeStudyEvent(
+  eventId: number,
+  viewerId?: number
+): Promise<StudyEventCompleteResult> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<StudyEventCompleteResult>(`/api/study-events/${eventId}/complete${query}`, {
+    method: "POST",
+  });
+}
+
+
+
+

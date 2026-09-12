@@ -1,0 +1,211 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* ==========================================================
+     Canvas & Surfaces (モダンライト基調: エグゼクティブ・スレート多層)
+     ========================================================== */
+  --background: #f8fafc;        /* Base Canvas: Slate-50 */
+  --foreground: #0f172a;        /* Text Primary: Slate-900 */
+  --canvas-subtle: #f1f5f9;      /* Canvas Inset: Slate-100 */
+  --surface-card: #ffffff;       /* Card Surface: White */
+  --surface-elevated: #ffffff;   /* Modal / Popover: White */
+  --border-subtle: #e2e8f0;      /* 1px Hairline: Slate-200 */
+  --border-highlight: #cbd5e1;   /* Hover Border: Slate-300 */
+  --fg-secondary: #475569;       /* Text Secondary: Slate-600 */
+  --fg-muted: #64748b;           /* Text Muted: Slate-500 */
+  --brand-primary: #4f46e5;      /* Royal Indigo Primary */
+}
+
+.dark {
+  /* ==========================================================
+     Dark Mode: ディープネイビー・スレート (案C ハイブリッド)
+     ========================================================== */
+  --background: #0b0f17;        /* Deep Midnight Canvas */
+  --foreground: #f8fafc;        /* Text Primary: Slate-50 */
+  --canvas-subtle: #0f172a;      /* Canvas Inset: Slate-900 */
+  --surface-card: #131d31;       /* Card Surface: Navy Slate */
+  --surface-elevated: #1e293b;   /* Modal / Popover: Slate-800 */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-highlight: rgba(255, 255, 255, 0.18);
+  --fg-secondary: #94a3b8;       /* Text Secondary: Slate-400 */
+  --fg-muted: #64748b;           /* Text Muted: Slate-500 */
+  --brand-primary: #3b82f6;      /* Cobalt Blue */
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-canvas-subtle: var(--canvas-subtle);
+  --color-surface-card: var(--surface-card);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-highlight: var(--border-highlight);
+  --color-fg-secondary: var(--fg-secondary);
+  --color-fg-muted: var(--fg-muted);
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* フォームコントロール・セレクトボックス・プレースホルダーの視認性を確実に担保 */
+input, select, textarea {
+  color: inherit;
+}
+
+input::placeholder, textarea::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+/* スリムスクロールバー */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.4);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+
+/* セレクトボックスの選択肢ドロップダウン */
+select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+.dark select option {
+  background-color: #1e293b;
+  color: #f8fafc;
+}
+
+/* ==========================================================
+   Prism.js Syntax Highlighting - VS Code / One Dark Modern Theme
+   ========================================================== */
+.code-block-root,
+.code-block-root pre,
+.code-block-root code,
+.code-block-root pre code {
+  background-color: #0d1117 !important;
+  color: #f8fafc !important; /* 予約語以外の変数名・引数・記号等の通常文字を鮮やかな白で表示 */
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+/* Tailwind Typography (prose) のスタイル干渉を強制リセット */
+.prose .code-block-root pre {
+  background-color: transparent !important;
+  color: #f8fafc !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.prose .code-block-root code {
+  color: #f8fafc !important;
+  background-color: transparent !important;
+  font-weight: 400 !important;
+  padding: 0 !important;
+}
+
+/* コメント: 目に優しいスレートグレー＆イタリック */
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+  color: #8b949e !important;
+  font-style: italic;
+}
+
+/* 記号・区切り: 落ち着いたグレー */
+.token.punctuation {
+  color: #d1d5db !important;
+}
+
+/* 予約語・制御構文: 鮮やかなバイオレット/ピンク (const, let, def, function, if, return, SELECT, FROM, import, etc.) */
+.token.keyword,
+.token.atrule {
+  color: #c084fc !important;
+  font-weight: 600;
+}
+
+/* 関数名・メソッド: 清潔感のあるスカイブルー/シアン (hello, console.log, useState, etc.) */
+.token.function {
+  color: #60a5fa !important;
+  font-weight: 500;
+}
+
+/* クラス名・型定義: 黄金色のアンバー/イエロー (User, string, number, Promise, etc.) */
+.token.class-name,
+.token.builtin {
+  color: #facc15 !important;
+}
+
+/* 文字列リテラル: 鮮明なエメラルドグリーン ("hello", 'sql', etc.) */
+.token.string,
+.token.char,
+.token.attr-value {
+  color: #34d399 !important;
+}
+
+/* 数値・真偽値・定数: 温かみのあるオレンジ (100, 3.14, true, false, null, undefined) */
+.token.number,
+.token.boolean,
+.token.constant {
+  color: #fb923c !important;
+}
+
+/* プロパティ・オブジェクトキー: ソフトピンク */
+.token.property {
+  color: #f472b6 !important;
+}
+
+/* 演算子: エレクトリックブルー (+, -, *, =, =>, etc.) */
+.token.operator,
+.token.entity,
+.token.url {
+  color: #38bdf8 !important;
+}
+
+/* HTML/JSX タグ: コーラルレッド (div, span, button, etc.) */
+.token.tag {
+  color: #f87171 !important;
+}
+
+/* HTML/JSX 属性名: イエロー */
+.token.attr-name {
+  color: #fde047 !important;
+}
+
+/* 変数: ライトブルー */
+.token.variable {
+  color: #93c5fd !important;
+}
+
+/* 正規表現 */
+.token.regex {
+  color: #f43f5e !important;
+}
+
+/* 行番号のスタイル */
+.line-number-gutter {
+  user-select: none;
+  color: #4b5563;
+  text-align: right;
+  padding-right: 1rem;
+  border-right: 1px solid #1f293d;
+}
+
