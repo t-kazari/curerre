@@ -1,23 +1,28 @@
-# Currere（クレレ） - 自律型スキル管理・学習プラットフォーム
-> **「会社に走らされるのではなく、従業員自らが自律的に成長の轍（わだち）を刻む」**  
-> スキル可視化・実践的LMS・社内ナレッジハブ・勉強会イベント・全社受講マトリクスを統合した次世代エンタープライズWebプラットフォーム。
+# キャリア＆ナレッジハブ -Currere-
+> **「会社に走らされるのではなく、従業員自らが自律的にキャリアの轍（わだち）を刻む」**  
+> スキル可視化・業務経歴書管理・実践的LMS・社内ナレッジ＆スニペット共有・勉強会イベント・AIエージェント連携（リモートFastMCP）を統合した、全職種対応のキャリア＆ナレッジハブ。
 
 ---
 
-## 🌟 デモ・検証環境の立ち上げ
+## 🌟 デモ・検証環境とクラウド構成
 
-本システムは、ローカル環境ですぐに起動できるほか、Google Cloud Run 上で**待機時完全0円（`--min-instances 0`）**で手軽にクラウド公開・デモが可能です。
+本システムは、ローカル環境ですぐに起動できるほか、Google Cloud Run 上で **3コンテナ構成（Frontend / Backend / MCP）＋ Cloud SQL (PostgreSQL 16) ＋ Cloud Storage** として永続化運用できます。検証向けの「SQLite内包・待機時完全0円モード」も利用可能です。
 
-* **ローカル開発URL**: `http://localhost:3000`
+* **ローカル開発URL**:
+  * Webポータル: `http://localhost:3000`
+  * バックエンド API (Swagger UI): `http://localhost:8000/docs`
+  * リモート MCP サーバ: `http://127.0.0.1:8001/mcp`
 * **クラウド公開時のURL例**: `https://currere-frontend-<PROJECT_HASH>.run.app`
 
 ### ログイン用初期シードアカウント（パスワードはすべて `password123`）
 | 役割 | 氏名 | メールアドレス | 体験できる主な機能 |
 | :--- | :--- | :--- | :--- |
-| **一般社員** | 佐藤 開発 | `sato@example.com` | スキル自己評価、コース受講、クイズ解答、バッジ獲得、ナレッジ閲覧・投稿 |
-| **管理職** | 山田 課長 | `yamada@example.com` | 部下のスキルマップ閲覧、1on1成長履歴確認、タレント検索 |
+| **一般社員** | 佐藤 開発 | `sato@example.com` | スキル自己評価、業務経歴書（Excel/PDF出力）、コース受講、バッジ獲得、ナレッジ・スニペット投稿、PAT発行 |
+| **管理職** | 山田 課長 | `yamada@example.com` | 部下のスキルマップ・業務経歴書（全階層上長）閲覧、1on1履歴確認、下書き承認レビュー (`/admin/reviews`) |
+| **営業担当** | 営業アカウント | `sales@example.com` | 全社員の業務経歴書閲覧・イニシャルマスキング Excel/PDF 出力、スキル別タレント検索 |
 | **作成者** | 小林 クリエイター | `creator@example.com` | コース作成・編集CMS、単元Markdown執筆、修了クイズビルダー |
-| **管理者** | 高橋 管理者 | `admin@example.com` | 全社受講進捗マトリクス、CSV出力、全社コース管理、スキルマスタ設定 |
+| **管理者** | 高橋 管理者 | `admin@example.com` | 全社受講マトリクス、統合アナリティクス、N:N上長管理、スキル定義、他社員の業務経歴書代理編集、下書き承認公開 |
+| **新入社員（初回体験用）** | 新人アカウント | `newcomer@example.com` | 初回ログイン時の **3ステップ・オンボーディング**（目標設定 ➔ 重点スキル ➔ 資格・メンター希望）を実体験可能 |
 
 ---
 
@@ -27,160 +32,101 @@
 
 | ドキュメント | 対象読者 | 主な内容 |
 | :--- | :--- | :--- |
-| 📊 **[導入提案スライド (PowerPoint)](Currere_Executive_Presentation.pptx)** | 経営層・役員・上司 | **全15スライド（16:9ワイド画面・洗練されたデザイン）**。課題、コンセプト、3大コア価値、全機能紹介、完全0円運用の仕組み、15分実演シナリオ、ロードマップ |
-| 📄 **[第1部: 概要・導入提案書](docs/01_executive_proposal.md)** | 経営層・役員・上司 | 課題解決ストーリー、3大コア価値、0円運用のROI、全機能製品カタログ、**15分デモ実演シナリオ（トークスクリプト付き）** |
-| 📘 **[第2部: 操作・利用マニュアル](docs/02_user_manual.md)** | 一般社員・管理職・管理者 | **ロール別（社員/上司/作成者/管理者）操作手順**、画面UIガイド、ユースケース別ステップバイステップ、FAQ |
-| 🛠 **[第3部: 技術設計・運用保守書](docs/03_technical_specification.md)** | 開発者・インフラ運用者 | アーキテクチャ構成図（Mermaid）、ER図・全テーブル物理定義、API仕様、JWT/RBAC設計、ローカル環境構築、0円デプロイ手順、PostgreSQL移行計画 |
+| 📄 **[第1部: 概要・導入提案書](docs/01_executive_proposal.md)** | 経営層・役員・上司 | 課題解決ストーリー、コア価値、業務経歴書＆AI連携による業務効率化、2つのクラウド運用モード（PoC 0円／本番永続化）、15分実演シナリオ |
+| 📘 **[第2部: 操作・利用マニュアル](docs/02_user_manual.md)** | 全社員・営業・管理職・管理者 | ロール別（一般社員／営業／管理職／作成者／管理者）操作手順、初回オンボーディング、業務経歴書出力、PAT発行、承認レビュー手順、FAQ |
+| 🛠 **[第3部: 技術設計・運用保守書](docs/03_technical_specification.md)** | 開発者・インフラ運用者 | 3コンテナ＋Cloud SQL＋GCS アーキテクチャ（Mermaid）、全40テーブル設計、主要API、5ロールRBAC＋再帰上長、PAT・公開安全ガード、デプロイ手順 |
+| 🤖 **[第4部: リモートMCP ＆ スキル活用ガイド](docs/04_mcp_and_skills_guide.md)** | 開発者・AI利用者・承認者 | Antigravity / Claude Code からの PAT 接続手順、全15 MCPツール仕様、公開安全ガード、`/admin/reviews` 承認運用、公式スキルの配布方法 |
+| ⚡ **[公式AIスキル: `currere-mcp-authoring`](.agents/skills/currere-mcp-authoring/SKILL.md)** | AIエージェント利用者 | 社外秘サニタイズルールの強制と、技術記事・スニペット・学習コース案の安全な下書き作成標準手順 |
+| 📊 **[導入提案スライド (PowerPoint)](docs/Currere_Executive_Presentation.pptx)** | 経営層・役員・上司 | **全16スライド Ver 2.0.0（16:9ワイド画面・2026年12月改訂）**。4課題、自律循環サイクル、オンボーディング＆4タブUX、業務経歴書＆マスキング出力、LMS、リモートFastMCP＆公開安全ガード、永続化コスト比較、15分実演シナリオ、ロードマップ |
+| 📗 **[Webアプリケーション仕様書 (Excel)](docs/Currere_Web_Application_Specification.xlsx)** | 社内展開・情シス・開発受託 | **全7シート Ver 2.0.0（Meiryo UI・2026年12月改訂）**。表紙・改訂履歴、3コンテナシステム基本概要、全機能一覧、画面一覧（全20画面）、DB定義書（全40テーブル一覧＋物理定義）、API/MCP仕様書、5ロール権限マトリクス（RBAC） |
 
 ---
 
 ## 🚀 主要機能サマリー
 
-### (1) Phase 3: コース作成・編集CMS機能（講師・管理者向けWeb画面）★NEW
-- **コース管理ハブ画面 (`/admin/courses`)**:
-  - 管理者 (`admin`)、管理職 (`manager`)、公認作成者 (`creator`)、社内メンター (`is_mentor`) のみアクセス可能なカリキュラム管理ダッシュボード。
-  - **KPIサマリーカード**: 全コース数、公開中コース、下書きコース、総単元数 / バッジ付与コース数を集計。
-  - **階層ツリー型テーブル**: 大コース配下のコース・単元構成をアコーディオン展開で確認。
-  - **公開/下書き即時切り替えスイッチ**: ワンクリックで受講生への公開・非公開を楽観的UI更新。
-  - **受講履歴保護のための非公開化（アーカイブ）**: 物理削除による受講ログ・バッジの喪失を防ぐため、アーカイブ（`is_archived=True, is_published=False`）として安全に管理。
-- **コース統合編集画面 (`/admin/courses/[courseId]/edit`)**:
-  - **左右 6:4 スプリットビュー（基本設定 ＆ バッジ）**: 難易度（初級/中級/上級）、想定時間、連動スキル項目、認定バッジ（Bronze/Silver/Gold、5種アイコン）を編集しつつ、右側で**「受講生画面カード」をリアルタイム完全プレビュー**。
-  - **カリキュラム単元エディタ**: 単元の追加、上下並び替え、Markdownリアルタイム執筆（左右5:5プレビュー）、外部動画URL/スライド埋め込み設定、読了時スキル加点設定。
-  - **修了クイズ設問ビルダー**: 合格基準ライン（%）設定、選択式設問カードスタック、**正解選択肢のエメラルド発光ハイライト**による直感的なミス防止UI、解説文入力。
-  - **厳格な作成者所有権ガバナンス**: `creator` は自身が作成したコースのみ編集可能（他作成者のコース編集は403遮断）、`manager`/`admin` は全社コースのガバナンス・承認編集が可能。
+### (1) 初回オンボーディング ＆ マイダッシュボード（4タブ＋ネクストアクション）
+- **3ステップ・オンボーディング (`/onboarding`)**: 初回ログイン時に自動表示。「① 目標職種・志向の設定」➔「② 重点スキルチェック」➔「③ 保有資格・メンター受付設定」をガイド形式で設定できます（「後から設定する」スキップ対応・未設定時はダッシュボードに再開バナー表示）。
+- **4タブ構成のマイダッシュボード (`/`)**: 「概要・ネクストアクション」「スキルチェック」「資格・バッジ・履歴」「業務経歴書」に整理し、画面の迷いを解消。
+- **ネクストアクション自動提案**: 現在の達成状況に応じて「目標設定」「コース受講」「業務経歴書更新」「承認待ちレビュー」などの次の一手を提示します。
 
-### (2) Phase 2: 自律型LMS学習機能（コース・教材・クイズ・バッジ連動）
-- **大コース（Track）・コース（Course）・単元（Lesson）の3階層構造 (`/courses`)**:
-  - 職種や目標に応じた「大コース（例: フルスタックWebエンジニア育成トラック）」配下に、複数の具体的コースを展開。
-  - 各コースの所要時間、難易度（初級/中級/上級）、単元進捗バー、受講状態（未受講/受講中/修了）を一元表示。
-- **リッチ教材ビューアー (`/courses/[courseId]`)**:
-  - **左固定シラバス**: カリキュラム一覧、単元ごとの読了完了チェック、クイズへの直接アクセス。
-  - **右メインビューア**: Markdown解説（コード構文ブロック、テーブル、見出し装飾）、外部動画埋め込みプレイヤー（YouTube/MP4等）、スライド資料表示に対応。
-- **選択式修了クイズ (`/courses/[courseId]/quiz`)**:
-  - 一問一答形式の理解度チェック。即時正誤フィードバックと詳しい解説アコーディオンを表示。
-  - 合格基準（80%以上）未達の場合は、何度でも再挑戦可能。
-- **認定バッジ自動付与 ＆ 祝福エフェクト（Confetti）**:
-  - クイズ合格または全単元読了時に、`canvas-confetti` による紙吹雪演出とともに社内認定バッジ（Bronze / Silver / Gold）を自動授与。
-  - マイダッシュボードの「社内認定バッジカード」および社内タレント検索へ即時反映。
-- **スキルチェック自動連動（Currereのコア機能）**:
-  - 単元読了やクイズ合格時に、連動するスキル項目（`SkillItem`）が自動でチェック済みに昇格。
-  - 素点加算 ➔ スキルレベル（Lv.1〜5）再判定 ➔ レーダーチャート即時更新 ➔ 変動履歴（`UserSkillHistory`）記録までをワンストップで自動実行。
+### (2) スキル可視化 ＆ 自律型LMS・コース作成CMS
+- **多軸レーダーチャート ⇄ バーマトリクス切り替え**: カテゴリ別タブ（5〜8軸最適化）と横棒一覧を切り替え可能。目標職種適合率ゲージや重点ギャップTOP3を自動算出します。
+- **3階層LMS (`/courses`, `/courses/[courseId]`)**: 大コース（トラック）➔ コース ➔ 単元（Markdown・動画・スライド）➔ 修了クイズ。合格時は祝福演出とともに社内認定バッジを付与し、連動するスキル項目へ自動加点・レベルアップします。
+- **コース作成・編集CMS (`/admin/courses`, `/admin/courses/[courseId]/edit`)**: 左右プレビュー付きコース設定、Markdown単元エディタ、正解ハイライト付きクイズビルダー、履歴保護のためのアーカイブ管理を搭載。
 
-### (2) スキル可視化・レーダーチャート（多項目問題解決済み）
-- **カテゴリ別タブ切り替え（5〜8軸に最適化）**:
-  - 「総合サマリ」「プログラミング言語」「クラウド＆インフラ」「上流＆ビジネス」のタブで切り替え。
-  - スキル数が増えても1画面の軸数を常に5〜8個に制限するため、**「チャートが丸くなる」「外周の文字がつぶれる」問題を根本解決**。
-- **「レーダー表示 ⇄ リスト/バーマトリクス表示」切り替えスイッチ**:
-  - 全スキルを横棒プログレスバーで一覧化。項目数が20〜50個に増えても文字つぶれゼロで、現在Lvと目標基準ラインを比較できます。
-- **目標要件適合率ゲージ ＆ 重点ギャップTOP3**:
-  - 目標職種に対する現在の充足率（例: 72%）や、優先的に伸ばすべきスキル（差分）を一目で把握。
+### (3) 業務経歴書管理 ＆ Excel / PDF ワンクリック出力（全階層上長・営業連携）
+- **マイダッシュボード第4タブ (`/?tab=career`) ＆ メンバー別経歴書 (`/career/[userId]`)**: 自己PR、スキル別経験年数、参画プロジェクト実績を一元管理し、Currere のスキル・資格データと連動します。
+- **イニシャルマスキング ＆ 帳票出力**: 顧客提案向けにワンクリックでイニシャルマスキングを切り替え（氏名→イニシャル、住所→都道府県のみ、生年月日/最寄駅非表示、学歴維持、DLファイル名から実名排除）。**Excel（2シート：自己PR＆スキル / 案件経歴一覧）** および **PDF（日本語IPAゴシック対応）** を直接ダウンロード可能です。
+- **厳格な閲覧範囲・編集権限**: 本人・再帰的全階層上長（循環対策BFS）・管理者（`admin`）・営業担当（`sales`）が閲覧でき、編集は本人と `admin` 代理編集のみ許可されます（他メンバー閲覧時は誤送信防止のためマスキングONを初期値）。
 
-### (3) スプリットビュー ＆ ゲーミフィケーション（祝福演出）
-- **デスクトップ2ペイン（スプリットビュー）**:
-  - 左ペイン（固定 `sticky`）: スキルマップ（レーダー/バー） ＋ 保有資格 ＋ 社内認定バッジ ＋ 組織リレーション
-  - 右ペイン（スクロール）: スキル詳細チェックリスト
-  - 右側でチェックを入れた瞬間に、左側のレーダーチャートや適合率が目の前でリアルタイムに動く快感を実現。
-- **「あと○ptでレベルアップ」プログレス表示**:
-  - 各スキルのヘッダーに次のレベルまでの必要ポイントを表示（例: `次Lvまで あと 4pt [████░░]`）。
-- **レベルアップ祝福マイクロインタラクション**:
-  - レベルが上がった瞬間に、該当カードが青く発光（Glow）＋ 軽快な紙吹雪（Confetti）エフェクト ＋ トースト通知が発火。
-- **真の即時反映（楽観的更新）**:
-  - チェック操作から0ミリ秒でUI・得点・レベル・チャートを即座に再計算・反映。
+### (4) リモート FastMCP サーバ連携 ＆ 公開安全ガード・統合承認レビュー ★NEW
+- **独立リモート MCP コンテナ (`currere-mcp`)**: Antigravity や Claude Code などから PAT（`currere_pat_...`）認証で接続し、社内ナレッジ（記事・スニペット・コース）の横断検索と下書き作成を実行可能（全15ツール・`stateless_http=True`）。
+- **公開安全ガード（二重ロック）**: MCP サーバ側に本公開・削除ツールを置かず、バックエンド API 側でもハードコードで非公開（`is_published=False` / `is_public=False`）を強制。公開済みや他者下書きの更新も遮断します。
+- **APIトークン管理 (`/settings/mcp`) ＆ 統合承認レビュー (`/admin/reviews`)**: 1人最大5本・有効期限1〜365日（無期限不可・SHA-256ハッシュ保存）のPAT発行と接続スニペットコピーに対応。承認者（`manager` / `admin`）は未公開下書きを横断確認して1クリック公開でき、承認時は作成者へアプリ内通知が自動送信されます。
 
-### (4) 社内タレント・スキル検索 ＆ メンターマッチング (`/talent`)
-- **デバウンス検索（300ms） ＆ URLクエリ同期**:
-  - タイピング中の無駄なAPI通信を抑止し、検索条件がURL（`?skill=1&min=3`）と双方向同期。
-- **プライバシー境界の徹底**:
-  - 一般社員同士の閲覧時は素点やチェック生データを自動マスキング（Lv.1〜5、資格、志向のみ安全に開示）。
-  - 上司・管理職にはフルアクセス権限を付与。
-- **Teams直結 ＆ メンター感謝バッジ（ピアボーナス）**:
-  - メンター受付中の社員にTeamsで相談後、「的確な助言」「エキスパート」「親身なサポート」「刺激」の4種の感謝バッジとメッセージを贈呈可能。
-
-### (5) 経営・人事向け「全社ケイパビリティ・アナリティクス」 (`/analytics`)
-- 管理職・システム管理者限定の組織分析ダッシュボード。
-- **全社KPI**: 従業員数、メンター受付率、累計ピアボーナス数。
-- **職種別ケイパビリティ充足率**: 各職種を目指す社員群の平均要件充足度（%）。
-- **部署別スキル平均テーブル**: 部署ごとの強み・課題カテゴリを比較。
-- **全社スキル別分布ヒストグラム**: 各スキルの全社平均とLv.1〜5の人数分布。
-
-### (6) 上司・部下（N:N）組織リレーション管理 (`/supervisors`)
-- マトリクス組織対応。1社員に複数の上司（直属＋プロジェクトリーダー＋メンター）を画面上から紐付け・解除。
-- 1リクエストで全リレーションを取得する最適化エンドポイントにより、フロントエンドのN+1クエリを解消。
+### (5) 社内ナレッジ＆スニペット・勉強会・組織分析・認証管理
+- **ナレッジハブ (`/knowledge`)**: Markdown 技術記事（いいね・タグ・ランキング・画像アップロード（GCS/ローカル自動切替））、コードスニペット共有、ブックマーク。
+- **勉強会イベント＆グループ (`/events`)**: 有志勉強会・LT会の企画、参加登録、グループコミュニティ管理。
+- **タレント検索 (`/talent`) ＆ 組織分析 (`/analytics`, `/admin/matrix`, `/supervisors`, `/admin/skills`)**: 300msデバウンス検索、メンター感謝バッジ（ピアボーナス）、全社受講進捗マトリクス＆CSV出力、N:N上長リレーション設定、スキル定義マスタ管理、ヘッダーからのパスワード変更機能を備えています。
 
 ---
 
-## 2. アーキテクチャ ＆ データベース設計
+## 🏗 アーキテクチャ ＆ データベース設計
 
-- **フロントエンド**: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Recharts, Canvas-Confetti, Lucide React
-- **バックエンド**: FastAPI (Python 3.12), SQLAlchemy, Pydantic, Uvicorn
-- **データベース**: SQLite (ローカルPoC) ➔ PostgreSQL (本番Cloud SQL)
-- **テーブル設計（物理名小文字英単語、PostgreSQL予約語回避済み）**:
-  - `app_user`: 社員基本情報、キャリア志向、メンターフラグ、Teams ID
-  - `user_supervisor`: 上司・部下リレーション (N:N, 複合ユニーク制約付き)
-  - `job_type`: 職種マスタ
-  - `job_type_skill`: 職種別スキル目標水準
-  - `skill_category`: スキル分類
-  - `skill`: スキル項目
-  - `skill_item`: 配点付きチェック項目
-  - `skill_threshold`: スキルごとのレベル判定閾値
-  - `user_skill_item`: ユーザーのチェック項目
-  - `user_skill`: ユーザーの合計素点・算出レベル
-  - `user_skill_history`: スキル変動履歴（誰が・いつ・どのスキルをLv何から何へ変更したか）
-  - `audit_log`: 監査ログ（組織変更、プロファイル更新等の監査証跡）
-  - `mentor_gratitude`: メンターへの感謝バッジ・メッセージ（ピアボーナス）
-  - `certification`: 資格マスタ
-  - `user_certification`: 保有資格
-  - **LMS新設テーブル**:
-    - `learning_track`: 大コース（ラーニングトラック）マスタ
-    - `learning_track_course`: トラックとコースの中間マッピング
-    - `course`: コース情報、難易度、所要時間、関連スキル
-    - `lesson`: 単元情報、Markdown本文、動画/スライドURL、連動スキル項目
-    - `course_quiz`: コース修了クイズ、合格基準ライン（80%等）
-    - `quiz_question`: クイズ設問文、解説
-    - `quiz_choice`: クイズ選択肢、正解フラグ
-    - `user_lesson_progress`: 単元ごとの受講・読了完了進捗
-    - `user_course_progress`: コース受講ステータス（受講中/修了）
-    - `user_quiz_attempt`: クイズ受験ログ（得点率、合否）
-    - `badge`: 社内認定バッジ（Tier: Bronze, Silver, Gold）
-    - `user_badge`: ユーザー獲得バッジ
+- **フロントエンド (`currere-frontend`)**: Next.js 16 (App Router, Standalone), React 19, TypeScript, Tailwind CSS v4, Recharts, Canvas-Confetti, Lucide React（実行時 `BACKEND_URL` 参照の Route Handler プロキシ経由で API・画像を中継）
+- **バックエンド (`currere-backend`)**: FastAPI (Python 3.12), SQLAlchemy 2.0, Pydantic v2, Uvicorn, `openpyxl`, `reportlab`
+- **リモート MCP (`currere-mcp`)**: FastMCP 4.2.7 (`streamable-http` / `stateless_http=True`), `httpx`, Starlette PAT認証ミドルウェア
+- **データベース ＆ ストレージ**:
+  - 本番：Cloud SQL for PostgreSQL 16（`db-f1-micro` / Unixソケット接続）＋ Cloud Storage 非公開バケット ＋ Secret Manager
+  - ローカル・PoC：SQLite 3 ＋ ローカルファイルシステム
+- **テーブル構成（全 40 テーブル・PostgreSQL予約語回避済み）**:
+  - **ユーザー・組織・通知**: `app_user`, `user_supervisor`, `audit_log`, `mentor_gratitude`, `user_notification`, `user_bookmark`
+  - **スキル・職種・資格・履歴**: `job_type`, `job_type_skill`, `skill_category`, `skill`, `skill_item`, `skill_threshold`, `user_skill_item`, `user_skill`, `user_skill_history`, `certification`, `user_certification`
+  - **LMS・バッジ**: `learning_track`, `learning_track_course`, `course`, `lesson`, `course_quiz`, `quiz_question`, `quiz_choice`, `user_lesson_progress`, `user_course_progress`, `user_quiz_attempt`, `badge`, `user_badge`
+  - **ナレッジ・勉強会**: `article`, `article_like`, `code_snippet`, `study_group`, `study_group_member`, `study_event`, `study_event_participant`
+  - **業務経歴書**: `user_career_profile`, `user_career_skill`, `user_project_history`
+  - **MCP 認証**: `user_api_token`
 
 ---
 
-## 3. クイックスタート（起動方法）
+## 🚀 クイックスタート（ローカル起動）
 
-### 一括起動スクリプト (Windows PowerShell)
-```powershell
-.\start-dev.ps1
-```
-
-### 個別に起動する場合
-1. **バックエンド (FastAPI)**:
-   ```bash
+1. **バックエンド (`http://localhost:8000`)**:
+   ```powershell
    cd backend
    .\venv\Scripts\Activate.ps1
    uvicorn app.main:app --reload --port 8000
    ```
-   - APIドキュメント (Swagger UI): [http://localhost:8000/docs](http://localhost:8000/docs)
-2. **フロントエンド (Next.js)**:
-   ```bash
+2. **リモート MCP サーバ (`http://127.0.0.1:8001/mcp`)** ※AI連携をローカルで試す場合:
+   ```powershell
+   cd mcp_server
+   ..\backend\venv\Scripts\uvicorn.exe app:app --host 127.0.0.1 --port 8001
+   ```
+3. **フロントエンド (`http://localhost:3000`)**:
+   ```powershell
    cd frontend
    npm run dev
    ```
-   - Webアプリケーション: [http://localhost:3000](http://localhost:3000)
+   ※ Windows では一括起動スクリプト `.\start-dev.ps1` も利用できます。
 
 ---
 
-## 4. Cloud Run デプロイ（完全0円・待機時無料）
+## ☁️ Google Cloud Run デプロイ
 
-上司デモや社内検証向けに、Cloud SQL を使わず SQLite を内包して Cloud Run へワンクリックデプロイできます。
-
+### モード A：本番永続化 3コンテナ構成（Cloud SQL + GCS + Secret Manager + MCP）
 ```powershell
 # Windows PowerShell
-.\deploy\cloudrun-demo-deploy.ps1 -ProjectId "YOUR_GCP_PROJECT_ID"
+.\deploy\cloudrun-deploy.ps1 -ProjectId "YOUR_GCP_PROJECT_ID"
 ```
 ```bash
 # Linux / macOS / Cloud Shell
-./deploy/cloudrun-demo-deploy.sh YOUR_GCP_PROJECT_ID
+export GCP_PROJECT_ID="YOUR_GCP_PROJECT_ID"
+bash ./deploy/cloudrun-deploy.sh
 ```
-- `--min-instances 0` のため、アクセスがない間は待機料金が完全0円です。
-- 詳細は [docs/03_technical_specification.md](docs/03_technical_specification.md) をご参照ください。
+- `currere-backend` ➔ `currere-mcp` ➔ `currere-backend`（`MCP_PUBLIC_URL` 自動同期）➔ `currere-frontend` の順にデプロイします。詳細は [deploy/README.md](deploy/README.md) と [docs/03_technical_specification.md](docs/03_technical_specification.md) をご参照ください。
+
+### モード B：検証・PoC 向け完全0円モード（SQLite内包・待機時課金ゼロ）
+```powershell
+.\deploy\cloudrun-demo-deploy.ps1 -ProjectId "YOUR_GCP_PROJECT_ID"
+```
+- `--min-instances 0` のため、アクセスがない時間帯は待機料金が一切発生しません。

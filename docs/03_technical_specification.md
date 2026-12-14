@@ -1,4 +1,4 @@
-# Currere（クレレ） システム技術仕様書・アーキテクチャ運用保守ハンドブック
+# キャリア＆ナレッジハブ -Currere- システム技術仕様書・アーキテクチャ運用保守ハンドブック
 ## Technical Architecture & Operations Guide
 
 ---
@@ -6,396 +6,262 @@
 ## 目次
 1. [システムアーキテクチャ概要](#1-システムアーキテクチャ概要)
 2. [技術スタック詳細](#2-技術スタック詳細)
-3. [データベース物理設計（ER図・テーブル定義）](#3-データベース物理設計er図テーブル定義)
-4. [主要APIエンドポイント仕様](#4-主要apiエンドポイント仕様)
-5. [セキュリティ・認証認可設計（RBAC）](#5-セキュリティ認証認可設計rbac)
-6. [開発環境構築ハンドブック（ローカル開発）](#6-開発環境構築ハンドブックローカル開発)
-7. [Google Cloud Run 完全0円運用の仕組みと運用保守手順](#7-google-cloud-run-完全0円運用の仕組みと運用保守手順)
-8. [将来のスケールアップ・PostgreSQL移行計画](#8-将来のスケールアップpostgresql移行計画)
+3. [データベース物理設計（全40テーブル・マイグレーション）](#3-データベース物理設計全40テーブルマイグレーション)
+4. [画面ルート（全20画面）＆ 主要APIエンドポイント仕様](#4-画面ルート全20画面--主要apiエンドポイント仕様)
+5. [セキュリティ・認証認可設計（RBAC・再帰上長・PAT・公開安全ガード）](#5-セキュリティ認証認可設計rbac再帰上長pat公開安全ガード)
+6. [開発環境構築 ＆ テスト実行ハンドブック（ローカル開発）](#6-開発環境構築--テスト実行ハンドブックローカル開発)
+7. [Google Cloud Run 3コンテナ本番運用 ＆ 保守手順](#7-google-cloud-run-3コンテナ本番運用--保守手順)
 
 ---
 
 ## 1. システムアーキテクチャ概要
 
-### 1-1. 全体システム構成図
-本システムは、クライアント（Webブラウザ）、フロントエンド（Next.js Standalone）、バックエンドAPI（FastAPI）、および組み込みリレーショナルデータベース（SQLite）から構成される。デモおよび社内検証運用においては、すべてのコンポーネントが Google Cloud Run 上でサーバーレスかつ完全0円（アイドル時課金ゼロ）で自律稼働する。
+### 1-1. 全体システム構成図（3コンテナ ＋ 永続化マネージド基盤）
+本システムは、**フロントエンド (`currere-frontend`)**、**バックエンドAPI (`currere-backend`)**、**リモート FastMCP サーバ (`currere-mcp`)** の 3 つのコンテナと、永続化層である **Cloud SQL (PostgreSQL 16)**、**Cloud Storage (GCS 非公開バケット)**、**Secret Manager** から構成される。
 
 ```mermaid
 flowchart TB
-    subgraph Client ["Client Layer (Web Browser)"]
-        Browser["End-User Browser\n(PC / Tablet / Smartphone)"]
+    subgraph Client ["Client Layer"]
+        Browser["End-User Browser<br/>(PC / Tablet / Smartphone)"]
+        AI["AI Agent Client<br/>(Antigravity / Claude Code)"]
     end
 
     subgraph GoogleCloud ["Google Cloud (Region: asia-northeast1)"]
-        subgraph FrontendService ["Cloud Run Service: currere-frontend"]
-            NextServer["Next.js Standalone Server\n(Node.js 20 / Port 3000)"]
-            NextRewrites["Reverse Proxy / Rewrites\n(/api/* -> Backend)"]
-            StaticAssets["Static Assets & JS Chunks\n(Turbopack Build)"]
+        subgraph FrontendService ["Cloud Run: currere-frontend"]
+            NextServer["Next.js 16 Standalone<br/>(Node.js / Port 3000)"]
+            RouteProxy["Runtime Route Handler Proxy<br/>(/api/[...path], /uploads/[filename])"]
         end
 
-        subgraph BackendService ["Cloud Run Service: currere-backend"]
-            FastAPIApp["FastAPI Application\n(Python 3.11 / Uvicorn)"]
-            AuthModule["JWT Auth & Security\n(bcrypt / python-jose)"]
-            ORM["SQLAlchemy 2.0 ORM\n(Engine & Connection Pool)"]
-            AutoMigrate["Auto Migration & Seeder\n(Run on startup)"]
-            
-            subgraph ContainerStorage ["In-Memory / Controllable Scratch Disk"]
-                SQLiteDB[("SQLite Database\n/tmp/skill_platform.db")]
-            end
+        subgraph McpService ["Cloud Run: currere-mcp"]
+            FastMcpApp["FastMCP 4.2.7 Server<br/>(Streamable HTTP / Port 8001)"]
+            PatGuard["PatAuthMiddleware +<br/>公開安全ガード (15 Tools Only)"]
         end
+
+        subgraph BackendService ["Cloud Run: currere-backend"]
+            FastAPIApp["FastAPI Application<br/>(Python 3.12 / Uvicorn)"]
+            AuthModule["JWT (HS256) / PAT (SHA-256)<br/>RBAC & 再帰上長判定"]
+            ORM["SQLAlchemy 2.0 ORM<br/>& 冪等Schema Migration"]
+            ExportEngine["業務経歴書出力<br/>(openpyxl / reportlab + IPA Gothic)"]
+        end
+
+        CloudSQL[("Cloud SQL PostgreSQL 16<br/>(db-f1-micro / Unix Socket)")]
+        GCS[("Cloud Storage<br/>非公開画像バケット")]
+        Secrets["Secret Manager<br/>(currere-db-url / currere-jwt-secret)"]
     end
 
-    Browser -->|"HTTPS (Port 443)"| NextServer
-    Browser -.->|"Direct API Fetch (CORS allowed)"| FastAPIApp
-    NextServer --> StaticAssets
-    NextServer --> NextRewrites
-    NextRewrites -->|"Internal HTTPS Proxy"| FastAPIApp
+    Browser -->|"HTTPS"| NextServer
+    NextServer --> RouteProxy
+    RouteProxy -->|"BACKEND_URL 実行時プロキシ"| FastAPIApp
+
+    AI -->|"POST /mcp (Bearer PAT)"| FastMcpApp
+    FastMcpApp --> PatGuard
+    PatGuard -->|"CURRERE_BACKEND_URL<br/>(/api/mcp/tools/*)"| FastAPIApp
 
     FastAPIApp --> AuthModule
     FastAPIApp --> ORM
-    ORM --> SQLiteDB
-    FastAPIApp -.->|"Startup Copy /app -> /tmp"| AutoMigrate
+    FastAPIApp --> ExportEngine
+    ORM -->|"--add-cloudsql-instances"| CloudSQL
+    FastAPIApp -->|"画像読み書き / 配信"| GCS
+    Secrets -.->|"実行時環境変数マウント"| FastAPIApp
 ```
 
-### 1-2. データフローとリクエストライフサイクル
-1. **静的リソース配信**: ブラウザからの初回リクエストに対し、`currere-frontend` が Next.js Standalone により最小限の HTML/CSS/JS バンドルを高速配信する。
-2. **APIリクエスト処理**: ブラウザから送信されたリクエストは、Next.js サーバーの Rewrites プロキシ、または直接の CORS 許可通信によって `currere-backend`（FastAPI）に到達する。
-3. **認証・認可検証**: FastAPI の `HTTPBearer` 依存関係がリクエストヘッダーの `Authorization: Bearer <JWT>` を検証し、ロールベースアクセス制御（RBAC）を実行する。
-4. **データアクセス**: SQLAlchemy ORM が `/tmp/skill_platform.db`（SQLite）に対してセッション管理・クエリ発行を行う。トランザクション完了後、Pydantic スキーマに基づき JSON シリアライズされてレスポンスされる。
+### 1-2. 実行時プロキシ方式（Next.js `rewrites()` 廃止の技術的理由）
+* **背景**: Next.js の `next.config.ts` における `rewrites()` はコンテナイメージのビルド時に接続先 URL が焼き込まれるため、デプロイ環境ごとに `BACKEND_URL` 環境変数を差し替える Cloud Run 構成では `127.0.0.1:8000` への接続失敗を引き起こす場合がある。
+* **実装**: `rewrites()` を廃止し、App Router の動的 Route Handler（`frontend/src/app/api/[...path]/route.ts` および `frontend/src/app/uploads/[filename]/route.ts`、`export const dynamic = "force-dynamic"`, `runtime = "nodejs"`）にて実行時環境変数 `BACKEND_URL` を動的に解決し、`currere-backend` へ中継している。
+
+### 1-3. MCP 分離構成（`currere-mcp` 独立コンテナ）
+* `currere-mcp` はデータベースや Secret Manager（DB接続文字列・JWT鍵）を直接保持しない。
+* `PatAuthMiddleware` がリクエストごとに `Authorization: Bearer currere_pat_...` を受け取り、`currere-backend` の `/api/mcp/tools/verify` へ検証依頼するステートレス HTTP（`stateless_http=True`）設計のため、Cloud Run のオートスケール・複数インスタンス起動時でもセッション不整合が起きない。
 
 ---
 
 ## 2. 技術スタック詳細
 
-| レイヤー | 技術 / ライブラリ | バージョン | 採用理由・役割 |
+| レイヤー | 技術 / ライブラリ | 主なバージョン・仕様 | 採用理由・役割 |
 | :--- | :--- | :--- | :--- |
-| **Frontend Framework** | **Next.js (App Router)** | `16.3.4` | 最新の React 19 対応、Turbopack による高速ビルド、Standalone 出力による極小コンテナ化。 |
-| **UI Library** | **React** | `19.0.0` | 宣言的UI、最新のフックと状態管理。 |
-| **Styling** | **Tailwind CSS** | `v4` | デザイントークン統合、高速なビルド、ダークモード完全対応。 |
-| **Icons & Visual** | **Lucide React** | 最新版 | 視認性に優れたエンタープライズSVGアイコン。絵文字を完全排除した洗練されたデザイン。 |
-| **Micro-Interactions** | **canvas-confetti** | `1.9.4` | バッジ獲得時・レベルアップ時の祝福紙吹雪演出。 |
-| **Backend Framework** | **FastAPI** | `0.115+` | 高速な非同期処理、型ヒント（Pydantic v2）によるスキーマ自動検証、OpenAPI自動生成。 |
-| **ORM / DB Access** | **SQLAlchemy** | `2.0+` | 宣言的モデル定義、リレーションシップ管理、将来のPostgreSQLへの完全互換性。 |
-| **Authentication** | **python-jose & passlib** | 最新版 | JWT（HS256アルゴリズム）の発行・検証、bcrypt によるセキュアなパスワードハッシュ化。 |
-| **Database** | **SQLite 3** | 内蔵 | デモ・検証時の外部コスト完全0円化、起動時自動プロビジョニング。 |
-| **Container / Cloud** | **Google Cloud Run** | サーバーレス | Dockerfile マルチステージビルド、アイドル時インスタンス0による完全無料待機。 |
+| **Frontend** | **Next.js (App Router)** / **React** | `Next.js 16` / `React 19` | Standalone 出力による軽量コンテナ化、実行時環境変数対応 Route Handler プロキシ。 |
+| **Styling / UI** | **Tailwind CSS v4** / **Lucide React** / **Recharts** | Tailwind v4 | ライト・ダークモード両対応、SVG統一アイコン、多軸レーダーチャート描画。 |
+| **Micro-Interaction** | **canvas-confetti** | `1.9.4` | 修了バッジ獲得時・スキルレベルアップ時の紙吹雪演出。 |
+| **Backend API** | **FastAPI** / **Pydantic v2** / **Uvicorn** | Python `3.12` | 高速API、型検証、OpenAPI（`/docs`）自動生成。 |
+| **ORM / Migration** | **SQLAlchemy 2.0** | `sqlalchemy.inspect` | SQLite / PostgreSQL 16 両対応の冪等スキーママイグレーション (`run_schema_migrations`)。 |
+| **Export Engine** | **openpyxl** / **reportlab** | `3.1.5` / `5.1.3` | 業務経歴書 Excel（2シート）・PDF（コンテナ内 `fonts-ipafont-gothic` 同梱）生成。 |
+| **MCP Server** | **FastMCP** / **httpx** / **Starlette** | `fastmcp 4.2.7` / `httpx 0.28.1` | `mcp.http_app(path="/mcp", stateless_http=True, transport="http")` によるリモート Streamable HTTP 提供。 |
+| **Auth / Crypto** | **python-jose** / **bcrypt** / `hashlib` | HS256 / SHA-256 | JWT（Web認証）および PAT（MCP認証：SHA-256 ハッシュ永続化）。 |
+| **Database** | **PostgreSQL 16** / **SQLite 3** | Cloud SQL (`db-f1-micro`) | 本番永続化（Unixソケット接続）とローカル/PoC用SQLiteの両方を `DATABASE_URL` で自動切替。 |
+| **Storage / Secrets** | **Google Cloud Storage** / **Secret Manager** | 非公開バケット | 画像アップロード先（本番はGCS、ローカルは `backend/uploads/`）と機密値マウント。 |
 
 ---
 
-## 3. データベース物理設計（ER図・テーブル定義）
+## 3. データベース物理設計（全40テーブル・マイグレーション）
 
-### 3-1. エンティティ関連図 (Mermaid ERD)
+`backend/app/models.py` および `backend/migrate_sqlite_to_pg.py`（`TABLE_ORDER`）に定義された **全 40 テーブル** の構成である（PostgreSQL 予約語との衝突回避のため `app_user` 等を採用）。
 
-```mermaid
-erDiagram
-    app_user ||--o{ user_skill : "保有"
-    app_user ||--o{ user_skill_item : "チェック"
-    app_user ||--o{ user_supervisor : "上司/部下"
-    app_user ||--o{ user_course_progress : "コース受講"
-    app_user ||--o{ user_lesson_progress : "単元進捗"
-    app_user ||--o{ user_badge : "獲得"
-    app_user ||--o{ article : "執筆"
-    app_user ||--o{ study_event_participant : "参加"
+### 3-1. ドメイン別テーブル一覧（全 40 テーブル）
 
-    track ||--o{ course : "包含"
-    course ||--o{ lesson : "カリキュラム"
-    course ||--o{ quiz_question : "修了テスト"
-    quiz_question ||--o{ quiz_option : "選択肢"
-    course ||--o| badge : "授与"
-    badge ||--o{ user_badge : "保有者"
+| ドメイン | テーブル物理名（`TABLE_ORDER` 準拠） | テーブル数 | 主な役割 |
+| :--- | :--- | :---: | :--- |
+| **ユーザー・組織・通知** | `app_user`, `user_supervisor`, `audit_log`, `mentor_gratitude`, `user_notification`, `user_bookmark` | 6 | 社員アカウント（5ロール＋オンボーディング状態・ログイン回数）、N:N上長関係、監査ログ、感謝バッジ、通知、お気に入り |
+| **職種・スキル体系・履歴** | `job_type`, `skill_category`, `skill`, `job_type_skill`, `skill_item`, `skill_threshold`, `user_skill_item`, `user_skill`, `certification`, `user_certification`, `user_skill_history` | 11 | 職種目標水準、スキル階層・チェック項目・Lv閾値、自己評価素点・Lv、保有資格、変動タイムライン履歴 |
+| **LMS・クイズ・バッジ** | `learning_track`, `course`, `learning_track_course`, `lesson`, `course_quiz`, `quiz_question`, `quiz_choice`, `user_lesson_progress`, `user_course_progress`, `user_quiz_attempt`, `badge`, `user_badge` | 12 | 大コース・コース・単元、修了クイズ・設問・選択肢、受講/受験進捗、社内認定バッジ |
+| **ナレッジ・勉強会** | `article`, `article_like`, `code_snippet`, `study_group`, `study_group_member`, `study_event`, `study_event_participant` | 7 | Markdown技術記事（`is_published` 下書き管理）、いいね、コードスニペット（`is_public` 非公開管理）、勉強会グループ＆イベント |
+| **業務経歴書** | `user_career_profile`, `user_career_skill`, `user_project_history` | 3 | 基本プロフィール・自己PR、経験年数付きスキルセット、参画プロジェクト履歴 |
+| **MCP 認証** | `user_api_token` | 1 | AIエージェント用 Personal Access Token（`token_prefix`, `token_hash` SHA-256一意制約, `expires_at`, `last_used_at`, `revoked_at`） |
 
-    skill_category ||--o{ skill_item : "分類"
-    skill_item ||--o{ user_skill_item : "判定"
-    course }o--o| skill_item : "連動スキル"
+### 3-2. 主要拡張テーブルの物理カラム定義
 
-    app_user {
-        int id PK
-        string email UK
-        string name
-        string role
-        string department
-        string hashed_password
-        boolean is_mentor
-    }
-
-    course {
-        int id PK
-        int track_id FK
-        string title
-        string difficulty
-        int estimated_minutes
-        boolean is_published
-        int target_skill_item_id FK
-    }
-
-    lesson {
-        int id PK
-        int course_id FK
-        string title
-        text content_markdown
-        string video_url
-        int order_num
-    }
-
-    badge {
-        int id PK
-        string name
-        string tier
-        string icon_type
-    }
-```
-
-### 3-2. 主要テーブル物理定義一覧
-
-#### (1) `app_user` (社員・アカウント)
-システム利用者の基本情報および権限ロールを管理する。PostgreSQL予約語との競合を防ぐため物理名は `app_user` を採用している。
-| カラム名 | 物理型 | NULL制約 | キー/初期値 | 説明 |
+#### (1) `app_user` 追加カラム（オンボーディング・ログイン追跡・5ロール）
+| カラム名 | 物理型 | NULL制約 | 初期値 | 説明 |
 | :--- | :--- | :--- | :--- | :--- |
-| `id` | INTEGER | NOT NULL | PK | 社員一意ID |
-| `name` | VARCHAR(100) | NOT NULL | - | 氏名 |
-| `email` | VARCHAR(120) | NOT NULL | UK, INDEX | 社内メールアドレス（ログインID） |
-| `role` | VARCHAR(50) | NOT NULL | 'general' | 権限ロール (`admin`, `manager`, `creator`, `general`) |
-| `department` | VARCHAR(100) | NULL | - | 所属部署名 |
-| `target_job_type_id` | INTEGER | NULL | FK (job_type.id) | 目標設定している職種ID |
-| `is_mentor` | BOOLEAN | NOT NULL | FALSE | 社内公認メンターフラグ |
-| `hashed_password` | VARCHAR(255) | NULL | - | bcryptハッシュ化済みパスワード |
-| `created_at` | DATETIME | NOT NULL | UTC現在時刻 | アカウント作成日時 |
+| `role` | `VARCHAR(50)` | NOT NULL | `'general'` | 権限ロール（`general`, `sales`, `creator`, `manager`, `admin`） |
+| `onboarding_status` | `VARCHAR(30)` | NOT NULL | `'not_started'` | オンボーディング状態（`not_started`, `skipped`, `completed`） |
+| `onboarding_completed_at` | `DATETIME` | NULL | - | オンボーディング完了日時 |
+| `login_count` | `INTEGER` | NOT NULL | `0` | 累計ログイン回数 |
+| `last_login_at` | `DATETIME` | NULL | - | 最終ログイン日時 |
 
-#### (2) `track` / `course` / `lesson` (LMSカリキュラム3階層)
-大コース・コース・単元の3階層シラバスを構成する。
-* **`course` テーブル**:
-  - `id` (PK), `track_id` (FK: `track.id`), `title` (VARCHAR(150)), `description` (TEXT)
-  - `difficulty` (VARCHAR(20): `beginner`, `intermediate`, `advanced`)
-  - `estimated_minutes` (INTEGER), `is_published` (BOOLEAN), `is_archived` (BOOLEAN)
-  - `creator_id` (FK: `app_user.id` 作成者), `target_skill_item_id` (FK: `skill_item.id` 修了時連動スキル)
-* **`lesson` テーブル**:
-  - `id` (PK), `course_id` (FK: `course.id`), `title` (VARCHAR(150))
-  - `content_markdown` (TEXT マークダウン教材本文), `video_url` (VARCHAR(255) 外部動画URL)
-  - `order_num` (INTEGER 並び順), `skill_points` (INTEGER 読了時加算素点)
+#### (2) `user_api_token`（PAT ハッシュ管理）
+| カラム名 | 物理型 | 制約 | 説明 |
+| :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | PK | トークンID |
+| `user_id` | `INTEGER` | FK (`app_user.id`), NOT NULL | 発行ユーザーID |
+| `name` | `VARCHAR(100)` | NOT NULL | 識別ラベル（例：`Antigravity用`） |
+| `token_prefix` | `VARCHAR(24)` | NOT NULL | 先頭識別子（UI表示用。平文は保存しない） |
+| `token_hash` | `VARCHAR(64)` | UK, INDEX, NOT NULL | SHA-256 ハッシュ値（照合用） |
+| `expires_at` | `DATETIME` | NULL | 有効期限（発行 API 側で 1〜365 日を強制） |
+| `last_used_at` | `DATETIME` | NULL | 最終利用日時 |
+| `revoked_at` | `DATETIME` | NULL | 失効日時（NULL = 有効） |
+| `created_at` | `DATETIME` | NOT NULL | 作成日時 |
 
-#### (3) `quiz_question` / `quiz_option` (選択式修了クイズ)
-コース修了認定のための試験設問および選択肢。
-* **`quiz_question` テーブル**:
-  - `id` (PK), `course_id` (FK: `course.id`), `question_text` (TEXT 設問文)
-  - `explanation` (TEXT 正誤判定時の解説文), `order_num` (INTEGER)
-* **`quiz_option` テーブル**:
-  - `id` (PK), `question_id` (FK: `quiz_question.id`), `option_text` (VARCHAR(255))
-  - `is_correct` (BOOLEAN 正解フラグ)
-
-#### (4) `badge` / `user_badge` (社内認定バッジ)
-コース合格時等に自動授与されるデジタルバッジ。
-* **`badge` テーブル**:
-  - `id` (PK), `name` (VARCHAR(100)), `tier` (VARCHAR(20): `bronze`, `silver`, `gold`)
-  - `icon_type` (VARCHAR(50): `medal`, `trophy`, `award`, `shield`, `star`)
-  - `course_id` (FK: `course.id` 発行元コース)
-* **`user_badge` テーブル**:
-  - `id` (PK), `user_id` (FK: `app_user.id`), `badge_id` (FK: `badge.id`), `awarded_at` (DATETIME)
-
-#### (5) `article` / `article_like` (社内ナレッジハブ)
-社員が自発的に投稿する実務ノウハウ・Tips。
-* **`article` テーブル**:
-  - `id` (PK), `author_id` (FK: `app_user.id`), `title` (VARCHAR(200)), `content_markdown` (TEXT)
-  - `category` (VARCHAR(50)), `tags_csv` (VARCHAR(255)), `views_count` (INTEGER)
-
-#### (6) `study_event` / `study_event_participant` (勉強会・イベント)
-社内勉強会やLT会の募集・参加管理。
-* **`study_event` テーブル**:
-  - `id` (PK), `organizer_id` (FK: `app_user.id`), `title` (VARCHAR(150)), `event_date` (DATETIME)
-  - `meeting_url` (VARCHAR(255)), `capacity` (INTEGER)
+### 3-3. データベース接続 ＆ 冪等マイグレーション
+* `backend/app/database.py`: 環境変数 `DATABASE_URL` が `postgresql` / `postgres://` で始まる場合は PostgreSQL 用コネクションプール設定（`pool_size=5`, `max_overflow=5`, `pool_pre_ping=True`, `pool_recycle=300`）を使用。未設定時は Cloud Run 上なら `/tmp/skill_platform.db`、ローカルなら `./skill_platform.db` にフォールバックする。
+* `run_schema_migrations()`（起動時自動実行）: `sqlalchemy.inspect` で既存カラムを検証し、SQLite・PostgreSQL 16 の双方に対して不足カラムの `ALTER TABLE` や初期デフォルト補完を冪等に実行する。
 
 ---
 
-## 4. 主要APIエンドポイント仕様
+## 4. 画面ルート（全20画面）＆ 主要APIエンドポイント仕様
 
-FastAPIにより提供される主要なRESTful API一覧である。全エンドポイントはOpenAPI仕様（Swagger UI: `/docs`）に準拠している。
+### 4-1. フロントエンド画面構成（`frontend/src/app` 全20ルート）
+| カテゴリ | パス | 機能概要 |
+| :--- | :--- | :--- |
+| **認証・導入** | `/login`, `/onboarding` | ログイン画面、3ステップ初回オンボーディングウィザード |
+| **ホーム** | `/` | マイダッシュボード（4タブ：概要・キャリア / スキル棚卸し / 資格・実績・つながり / 業務経歴書） |
+| **業務経歴書** | `/career/[userId]` | メンバー別業務経歴書（閲覧・マスキングExcel/PDF出力・管理者代理編集） |
+| **LMS学習** | `/courses`, `/courses/[courseId]` | 学習トラック＆コース一覧、単元ビューア＆修了クイズ |
+| **ナレッジ** | `/knowledge`, `/knowledge/articles/new`, `/knowledge/articles/[articleId]`, `/knowledge/articles/[articleId]/edit` | 技術記事・コードスニペット一覧、記事執筆・詳細・編集 |
+| **勉強会・検索** | `/events`, `/talent` | 勉強会イベント＆グループ管理、スキル別タレント検索 |
+| **AI連携設定** | `/settings/mcp` | PAT発行・失効、Antigravity / Claude Code 接続ガイド |
+| **管理・分析** | `/admin/courses`, `/admin/courses/[courseId]/edit`, `/admin/reviews`, `/admin/matrix`, `/admin/skills`, `/analytics`, `/supervisors` | コースCMS、**下書き承認レビュー**、全社マトリクス、スキル定義、統合アナリティクス、N:N上長管理 |
 
-### (1) 認証系 (`/api/auth/*`)
-| メソッド | パス | 説明 | 認証 |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | メールアドレス・パスワードを検証し、JWTトークンを返却 | 不要 |
-| `GET` | `/api/auth/me` | 現在のログインユーザー情報（ロール・所属・メンター属性）を取得 | 要 |
-
-### (2) LMS学習・受講系 (`/api/tracks/*`, `/api/courses/*`, `/api/lessons/*`)
-| メソッド | パス | 説明 | 認証 |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/tracks` | 大コース一覧（配下の公開コース含む）を取得 | 任意 |
-| `GET` | `/api/courses/{id}` | コース詳細、シラバス、受講進捗を取得 | 任意 |
-| `POST` | `/api/lessons/{id}/complete` | 単元読了をマークし、スキル素点を加算 | 要 |
-| `GET` | `/api/courses/{id}/quiz` | コースの修了クイズ設問一覧を取得 | 要 |
-| `POST` | `/api/courses/{id}/quiz/submit` | クイズ解答を採点し、合格時にバッジ授与＆スキル昇格を実行 | 要 |
-
-### (3) コース作成CMS系 (`/api/creator/*`, `/api/admin/courses/*`)
-| メソッド | パス | 説明 | 権限 |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/creator/courses` | 作成者が所有するコース一覧を取得 | `creator`, `manager`, `admin` |
-| `POST` | `/api/creator/courses` | 新規コースを作成（下書き） | `creator`, `manager`, `admin` |
-| `PUT` | `/api/creator/courses/{id}` | コース基本情報・バッジ設定・単元・クイズを一括更新 | 所有者 or `admin` |
-| `PATCH`| `/api/creator/courses/{id}/publish` | コースの公開 / 非公開（下書き）をトグル切り替え | 所有者 or `admin` |
-
-### (4) スキル・マトリクス・分析系 (`/api/users/*`, `/api/matrix/*`)
-| メソッド | パス | 説明 | 権限 |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/users/{id}/skills` | 指定ユーザーのスキル得点、レーダーチャート用データ取得 | 任意 |
-| `POST` | `/api/users/{id}/skills/check` | スキル項目の自己評価チェックを更新（即時再計算） | 本人 or `admin` |
-| `GET` | `/api/matrix/progress` | 全社員 × 全コースの受講進捗マトリクスを取得 | `manager`, `admin` |
-| `GET` | `/api/matrix/export-csv` | 受講進捗マトリクスのCSVファイルをダウンロード | `manager`, `admin` |
+### 4-2. 主要バックエンド API（`backend/app/main.py`）
+| 機能領域 | メソッド & エンドポイント | 説明 |
+| :--- | :--- | :--- |
+| **認証・アカウント** | `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/change-password` | JWT発行、ログイン中ユーザー取得（ロール・未承認件数サマリ含む）、パスワード変更（8文字以上） |
+| **オンボーディング・導線** | `POST /api/users/me/onboarding`, `GET /api/users/me/next-actions` | 3ステップ設定一括保存/スキップ、現在の状況に応じたネクストアクション提案取得 |
+| **スキル・プロフィール** | `GET /api/users/{id}`, `PUT /api/users/{id}/profile`, `POST /api/users/{id}/skills/check`, `GET /api/users/{id}/history`, `GET /api/talent` | ユーザー詳細・プロファイル更新・即時スキルチェック・変動履歴・タレント検索 |
+| **業務経歴書** | `GET /api/users/{id}/career-sheet`, `PUT /api/users/{id}/career-sheet`, `GET /api/users/{id}/career-sheet/export` | 経歴書データ取得・更新、Excel (`.xlsx` 2シート) / PDF (`.pdf`) 生成ダウンロード（`format=xlsx\|pdf&masked=true\|false`） |
+| **組織・分析・マトリクス** | `GET /api/supervisors/relations`, `POST /api/supervisors/assign`, `POST /api/supervisors/unassign`, `GET /api/analytics/summary`, `GET /api/analytics/dashboard`, `GET /api/matrix/skills`, `GET /api/matrix/department-heatmap`, `GET /api/matrix/export-csv` | N:N上長割当、組織アナリティクス、全社マトリクス＆部署ヒートマップ＆UTF-8 BOM CSV出力 |
+| **LMS・コースCMS** | `GET /api/tracks`, `GET /api/courses/{id}`, `POST /api/lessons/{id}/complete`, `POST /api/courses/{id}/quiz/submit`, `/api/cms/courses*`, `/api/cms/skills*`, `/api/cms/job-types*` | コース受講・クイズ採点・バッジ付与、CMSコース/単元/クイズ管理、スキル定義マスタ管理 |
+| **ナレッジ・勉強会・画像** | `/api/articles*`, `/api/snippets*`, `POST /api/uploads/image`, `GET /uploads/{filename}`, `/api/study-groups*`, `/api/study-events*`, `/api/notifications*`, `/api/bookmarks*` | 技術記事（下書きフィルタ・いいね・ランキング）、コードスニペット、GCS/ローカル画像アップロード＆配信、勉強会・通知・ブックマーク |
+| **PAT管理・承認レビュー** | `GET/POST /api/mcp/tokens`, `DELETE /api/mcp/tokens/{token_id}`, `GET /api/admin/drafts`, `PATCH /api/articles/{id}/publish`, `PATCH /api/snippets/{id}/publish` | PAT一覧・発行・失効、全社未公開下書き（記事/スニペット/コース）取得、記事・スニペット承認公開（作成者へ通知送信） |
+| **MCP専用内部API** | `GET /api/mcp/tools/verify`, `/api/mcp/tools/skills`, `/api/mcp/tools/articles*`, `/api/mcp/tools/snippets*`, `/api/mcp/tools/courses*`, `/api/mcp/tools/my-drafts` | `currere-mcp` からのみ PAT 認証で呼び出す専用API群（書き込みは全件非公開ハードコード） |
 
 ---
 
-## 5. セキュリティ・認証認可設計（RBAC）
+## 5. セキュリティ・認証認可設計（RBAC・再帰上長・PAT・公開安全ガード）
 
-### 5-1. ロールベースアクセス制御 (RBAC) マトリクス
+### 5-1. 5ロール RBAC マトリクス
+| 機能 / リソース | 一般社員 (`general`) | 営業担当 (`sales`) | 作成者 (`creator`) | 管理職 (`manager`) | 管理者 (`admin`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| 自分のスキル管理・LMS受講・ナレッジ投稿 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 自分の業務経歴書 編集・出力 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 他社員の業務経歴書 閲覧・出力 | ❌ | ✅ (全社員) | ❌ | ✅ (全階層部下) | ✅ (全社員) |
+| 他社員の業務経歴書 代理編集 | ❌ | ❌ | ❌ | ❌ | ✅ |
+| 自作コース作成・編集CMS | ❌ *(メンターは可)* | ❌ *(メンターは可)* | ✅ (自作のみ) | ✅ | ✅ |
+| 下書き承認レビュー (`/admin/reviews`)・公開 | ❌ | ❌ | ❌ | ✅ | ✅ |
+| 全社マトリクス・統合アナリティクス・上長設定 | ❌ | ❌ | ❌ | ✅ | ✅ |
+| スキル定義マスタ管理 (`/admin/skills`) | ❌ | ❌ | ❌ | ❌ | ✅ |
+| PAT発行・MCPナレッジ検索・記事/スニペット下書き | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MCP コース・単元・クイズ下書き作成 | ❌ *(メンターは可)* | ❌ *(メンターは可)* | ✅ | ✅ | ✅ |
 
-| 機能 / リソース | 一般社員 (`general`) | 管理職 (`manager`) | 作成者 (`creator`) | 人事管理者 (`admin`) |
-| :--- | :---: | :---: | :---: | :---: |
-| 自身のスキル自己評価・LMS受講・クイズ | ✅ | ✅ | ✅ | ✅ |
-| ナレッジ記事投稿・イベント参加 | ✅ | ✅ | ✅ | ✅ |
-| 他社員のスキル詳細・履歴閲覧 (1on1用) | 閲覧不可 | ✅ (部下) | 閲覧不可 | ✅ (全社) |
-| 自作コースの作成・編集CMS | ❌ | ✅ | ✅ | ✅ |
-| 他者作成コースの承認・編集統制 | ❌ | ✅ | ❌ (自身のみ) | ✅ (全社) |
-| 全社受講進捗マトリクス閲覧・CSV出力 | ❌ | ✅ | ❌ | ✅ |
-| スキル基準マスタ・システム設定 | ❌ | ❌ | ❌ | ✅ |
+### 5-2. 再帰的全階層上長判定（循環対策付き BFS）
+* `user_supervisor` テーブル（N:N）をもとに、対象ユーザーから上長方向へ幅優先探索（BFS、`visited` セットによる循環参照防止）を実行し、直属上長だけでなく部門長・本部長などの上位上長も部下の業務経歴書・スキル詳細を閲覧可能にしている。
 
-### 5-2. JWTトークン仕様
-* **アルゴリズム**: `HMAC-SHA256 (HS256)`
-* **署名鍵**: 環境変数 `CURRERE_SECRET_KEY`（本番環境では32文字以上の強固なランダム文字列を指定）
-* **有効期限**: デフォルト7日間（`ACCESS_TOKEN_EXPIRE_MINUTES = 10080`）
-* **ペイロード構造**:
-  ```json
-  {
-    "sub": "5",
-    "exp": 1789795137
-  }
-  ```
+### 5-3. 認証トークン ＆ MCP 公開安全ガード
+1. **JWT（Webセッション）**: `HS256`、有効期限 7 日間（`ACCESS_TOKEN_EXPIRE_MINUTES = 10080`）、パスワードは `bcrypt` でハッシュ化。
+2. **PAT（`currere_pat_...`）**:
+   * 発行上限：1ユーザーにつき有効トークン最大 5 本、有効期限：1〜365日（無期限発行不可）。
+   * 保存形式：SHA-256 ハッシュのみ DB 保存（平文は発行レスポンス1回のみ返却）。
+3. **公開安全ガード（二重ロック）**:
+   * `mcp_server/app.py` には全 15 ツールのみを定義し、公開・削除ツールを持たない。
+   * バックエンド `/api/mcp/tools/*` は下書き新規作成時に `is_published=False` / `is_public=False` を強制し、更新時は「本人の未公開レコード」以外は `403 Forbidden` で拒否する。
+   * 既存 Web API 側（`GET /api/articles/{id}`, `GET /api/snippets` 等）でも未公開下書きは本人・`manager`・`admin` 以外に露出しない。
+4. **GCS 非公開バケット ＆ Secret Manager**:
+   * Cloud Storage は `--uniform-bucket-level-access --public-access-prevention` で完全非公開とし、`currere-backend` がサービスアカウント権限で読み出して `/uploads/{filename}` 経由で配信する。DB接続文字列・JWT署名鍵は Secret Manager から実行時注入する。
 
 ---
 
-## 6. 開発環境構築ハンドブック（ローカル開発）
+## 6. 開発環境構築 ＆ テスト実行ハンドブック（ローカル開発）
 
-開発者がローカルPC上で迅速に環境を構築し、開発・テストを行うための手順である。
-
-### 6-1. 前提要件
-* **Node.js**: `v20.x` 以上 (`npm v10+`)
-* **Python**: `3.11.x` 以上
-* **Git**
-
-### 6-2. バックエンド起動手順
-```bash
-# 1. バックエンドディレクトリへ移動
+### 6-1. ローカル起動手順（3サービス）
+```powershell
+# 1. バックエンド (http://127.0.0.1:8000 / Swagger: /docs)
 cd backend
-
-# 2. 仮想環境の作成と有効化 (Windows PowerShell)
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-
-# 3. 依存ライブラリのインストール
 pip install -r requirements.txt
-
-# 4. FastAPI サーバーの起動 (ホットリロード有効)
 uvicorn app.main:app --reload --port 8000
-```
-* **起動確認**: ブラウザで `http://127.0.0.1:8000/docs` を開き、Swagger UI が表示されることを確認する。
 
-### 6-3. フロントエンド起動手順
-```bash
-# 1. フロントエンドディレクトリへ移動
-cd frontend
+# 2. リモート FastMCP サーバ (http://127.0.0.1:8001/mcp) ※任意
+cd ..\mcp_server
+pip install -r requirements.txt
+..\backend\venv\Scripts\uvicorn.exe app:app --host 127.0.0.1 --port 8001
 
-# 2. 依存パッケージのインストール
+# 3. フロントエンド (http://localhost:3000)
+cd ..\frontend
 npm install
-
-# 3. 開発サーバーの起動 (Turbopack)
 npm run dev
 ```
-* **起動確認**: ブラウザで `http://localhost:3000` を開く。自動的にローカルバックエンド（`127.0.0.1:8000`）へ接続される。
 
----
-
-## 7. Google Cloud Run 完全0円運用の仕組みと運用保守手順
-
-### 7-1. 完全0円運用（待機課金ゼロ）を実現するメカニズム
-
-```mermaid
-stateDiagram-v2
-    [*] --> アイドル状態_停止中 : アクセスなし
-    note right of アイドル状態_停止中
-        ・min-instances: 0
-        ・CPU割り当て: 0
-        ・メモリ消費: 0
-        ★ 課金ゼロ (0円)
-    end note
-
-    アイドル状態_停止中 --> コンテナ起動_コールドスタート : ユーザーがURLを開く
-    コンテナ起動_コールドスタート --> リクエスト処理中 : 1〜2秒で起動完了
-    note right of リクエスト処理中
-        ・FastAPI / Next.js が応答
-        ・秒単位の微小課金 (無料枠内)
-    end note
-
-    リクエスト処理中 --> アイドル待機 : 操作完了
-    アイドル待機 --> アイドル状態_停止中 : 10〜15分アクセスなし
-```
-
-1. **`--min-instances 0` の設定**:
-   リクエストが存在しない時間帯は、コンテナインスタンスが自動的に「0台」までスケールダウンする。この間、Google Cloud からのインフラ課金は1円も発生しない。
-2. **`--cpu-throttling`（CPUアイドル時停止）**:
-   リクエスト処理時のみCPUを割り当て、待機中のCPU消費課金を遮断する。
-3. **Google Cloud 毎月無料枠の活用**:
-   Cloud Run には毎月「200万リクエスト」「36万GB秒のメモリ」「18万vCPU秒」の無料利用枠（Always Free）が付与されており、社内デモや検証運用のトラフィックはこの範囲内に完全に収まる。
-
-### 7-2. Cloud Run Read-Onlyファイルシステム対策（SQLite内包の技術的要点）
-* **課題**: Cloud Run コンテナの `/app` ディレクトリは実行時に読み取り専用（Read-Only）としてマウントされるため、SQLiteのジャーナルファイル作成時に `unable to open database file` エラーが発生する。
-* **解決策**:
-  1. `backend/app/main.py` のライフスパンイベント（起動フック）にて、コンテナ同梱の `/app/skill_platform.db` を書き込み可能な一時領域 `/tmp/skill_platform.db` へ自動複製する。
-  2. データベース接続URLを `sqlite:////tmp/skill_platform.db` に固定し、完全な読み書きトランザクションを保証する。
-  3. 起動時に `run_migrations()` を実行し、未適用のカラム追加（`hashed_password` 等）や初期パスワードのハッシュ自動投入を完全自動で行う。
-
-### 7-3. ワンクリック再デプロイ手順
-ソースコードを修正した後、最新状態を Cloud Run へ再デプロイする手順である。
-
-#### Windows (PowerShell) の場合
+### 6-2. 自動テスト・ビルド検証コマンド
 ```powershell
-# deploy ディレクトリでスクリプトを実行
-.\deploy\cloudrun-demo-deploy.ps1 -ProjectId "YOUR_GCP_PROJECT_ID"
-```
+# バックエンド単体・統合テスト (FastAPI + MCP API + 業務経歴書 + オンボーディング)
+cd backend
+.\venv\Scripts\python.exe -m pytest -v
 
-#### Linux / macOS / Cloud Shell (Bash) の場合
-```bash
-chmod +x ./deploy/cloudrun-demo-deploy.sh
-./deploy/cloudrun-demo-deploy.sh YOUR_GCP_PROJECT_ID
-```
+# リモート MCP サーバ単体テスト (FastMCP ツール・認証ミドルウェア)
+cd ..\mcp_server
+..\backend\venv\Scripts\python.exe -m pytest -v
 
-### 7-4. ログ監視とトラブルシューティング
-Cloud Run サービスの実行ログは、Google Cloud Logging に自動集約される。
-
-```bash
-# バックエンドの直近エラーログを確認
-gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="currere-backend" AND severity>=WARNING' --limit 20
-
-# フロントエンドのアクセスログをリアルタイム追跡
-gcloud run services logs tail currere-frontend --region asia-northeast1
+# フロントエンド 本番ビルド検証
+cd ..\frontend
+npm run build
 ```
 
 ---
 
-## 8. 将来のスケールアップ・PostgreSQL移行計画
+## 7. Google Cloud Run 3コンテナ本番運用 ＆ 保守手順
 
-本システムは、PoC・デモ運用の段階ではSQLite内包により0円運用を実現しているが、全社本格導入（数百〜数千名規模での恒常的な並行書き込み）へ移行する際にも、アプリケーションコードの改修なしでシームレスにスケールアップ可能な設計となっている。
+### 7-1. 3コンテナ本番デプロイ手順（`deploy/cloudrun-deploy.ps1` / `.sh`）
+事前セットアップ（API有効化・Cloud SQL `currere-db` 作成・GCSバケット作成・Secret Manager登録・IAM権限付与）の詳細は [deploy/README.md](../deploy/README.md) を参照。
 
-### 移行ステップ（わずか3ステップで完了）
-1. **Cloud SQL (PostgreSQL) インスタンスの作成**:
-   Google Cloud コンソールまたは gcloud CLI にて PostgreSQL 15+ インスタンスをプロビジョニングする。
-2. **接続文字列の環境変数切り替え**:
-   Cloud Run バックエンド（`currere-backend`）の環境変数 `DATABASE_URL` を差し替える。
-   ```bash
-   gcloud run services update currere-backend \
-     --set-env-vars "DATABASE_URL=postgresql+psycopg2://user:password@/dbname?host=/cloudsql/project:region:instance"
-   ```
-3. **データの移行（pgloader / dump）**:
-   `skill_platform.db` のデータを `pgloader` 等で PostgreSQL へ1コマンドで一括インポートする。
+```powershell
+# Windows PowerShell（3コンテナ連続デプロイ＋MCP_PUBLIC_URL自動同期）
+.\deploy\cloudrun-deploy.ps1 -ProjectId "YOUR_GCP_PROJECT_ID"
+```
 
-本設計により、「初期は完全0円でリスクなく開始し、成果が実証された段階でエンタープライズ本番DBへ無停止移行する」という理想的なプロダクトライフサイクルを実現している。
+デプロイの実行順序は以下の通り：
+1. **`currere-backend`** をデプロイ（`--add-cloudsql-instances` Unixソケット接続、`GCS_BUCKET_NAME`、Secret Manager `currere-db-url` / `currere-jwt-secret`、`--min-instances 0`）。
+2. **`currere-mcp`** をデプロイ（`CURRERE_BACKEND_URL=$BackendUrl`、`--min-instances 0`）。
+3. **`currere-backend` の `MCP_PUBLIC_URL` を更新**（`${McpUrl}/mcp` を自動注入し、`/settings/mcp` 画面のガイドへ反映）。
+4. **`currere-frontend`** をデプロイ（`BACKEND_URL=$BackendUrl`、`--min-instances 0`）。
 
----
+### 7-2. SQLite ➔ Cloud SQL データ移行（`backend/migrate_sqlite_to_pg.py`）
+ローカル SQLite（`skill_platform.db`）から Cloud SQL PostgreSQL 16 へ全 40 テーブルのデータを移行する場合は、`deploy/README.md` の手順に従い**作業中のみ自分のグローバルIPを許可し、移行完了後直ちに `--clear-authorized-networks` で遮断**する。主キーの PostgreSQL シーケンスも自動で同期される。
 
-*以上、本システムは高機能性、堅牢性、および優れたコストパフォーマンスを兼ね備えた技術仕様となっている。*
+### 7-3. コスト構造 ＆ ログ監視
+* **コスト最適化**: 3つの Cloud Run コンテナはいずれも `--min-instances 0 --cpu-throttling` のため待機課金ゼロ。Cloud SQL は東京リージョン（`asia-northeast1`）の `db-f1-micro`（シングルゾーン / SSD 10GB・上限20GB自動拡張）で月額約 1,500〜2,200 円、GCS 非公開バケットは数円〜の軽量運用が可能。
+* **ログ監視コマンド**:
+  ```bash
+  gcloud run services logs read currere-backend --project "${GCP_PROJECT_ID}" --region asia-northeast1 --limit 20
+  gcloud run services logs read currere-mcp --project "${GCP_PROJECT_ID}" --region asia-northeast1 --limit 20
+  gcloud run services logs read currere-frontend --project "${GCP_PROJECT_ID}" --region asia-northeast1 --limit 20
+  ```

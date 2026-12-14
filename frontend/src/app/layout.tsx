@@ -4,8 +4,8 @@ import { UserProvider } from "@/context/UserContext";
 import Navbar from "@/components/Navbar";
 
 export const metadata: Metadata = {
-  title: "Currere（クレレ） - 社内スキル＆ラーニングプラットフォーム",
-  description: "社員一人ひとりが自らの轍を刻み、成長する自律型スキル管理・学習プラットフォーム",
+  title: "キャリア＆ナレッジハブ -Currere-",
+  description: "学習・ナレッジ共有・勉強会イベント・スキル＆キャリア管理を統合したキャリア＆ナレッジハブ -Currere-",
 };
 
 export default function RootLayout({

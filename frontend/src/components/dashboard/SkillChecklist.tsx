@@ -1,23 +1,75 @@
 "use client";
 
-import React, { useState } from "react";
-import { SkillCategory, UserSkillSummary } from "@/lib/api";
-import { CheckCircle2, ChevronDown, ChevronUp, Sparkles, TrendingUp, Check } from "lucide-react";
+import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
+import { CourseBrief, Skill, SkillCategory, UserSkillSummary } from "@/lib/api";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  TrendingUp,
+  BookOpen,
+  Sparkles,
+  ArrowUpRight,
+} from "lucide-react";
 
 interface SkillChecklistProps {
   categories: SkillCategory[];
   userSkills: UserSkillSummary[];
   onToggleCheck: (skillId: number, itemId: number) => Promise<{ oldLevel: number; newLevel: number } | void>;
+  /** 目標職種のベンチマークなど、強調・優先表示するスキルID一覧 */
+  highlightedSkillIds?: number[];
+  /** 初期展開しておくスキルID一覧 */
+  defaultExpandedSkillIds?: number[];
+  /** スキルID -> 関連公開コース一覧マップ（スキル↔学習コース相互導線用） */
+  skillCourseMap?: Record<string, CourseBrief[]>;
+  /** オンボーディング向け：重点スキルを優先表示し、その他は折り畳みトグルにする */
+  compactMode?: boolean;
+  /** ヘッダータイトルの上書き */
+  title?: string;
+  /** サブタイトルの上書き */
+  subtitle?: string;
 }
 
 export default function SkillChecklist({
   categories,
   userSkills,
   onToggleCheck,
+  highlightedSkillIds = [],
+  defaultExpandedSkillIds = [],
+  skillCourseMap,
+  compactMode = false,
+  title = "スキル詳細チェックリスト",
+  subtitle = "各項目をチェックすると、配点に応じて合計スコアとスキルレベル (1〜5) が即時計算・反映されます。",
 }: SkillChecklistProps) {
-  const [expandedSkills, setExpandedSkills] = useState<Record<number, boolean>>({});
+  const [expandedSkills, setExpandedSkills] = useState<Record<number, boolean>>(() => {
+    const initial: Record<number, boolean> = {};
+    defaultExpandedSkillIds.forEach((id) => {
+      initial[id] = true;
+    });
+    return initial;
+  });
+  const [showAllInCompact, setShowAllInCompact] = useState(false);
   const [levelUpSkillId, setLevelUpSkillId] = useState<number | null>(null);
   const [levelUpMessage, setLevelUpMessage] = useState<string | null>(null);
+
+  const highlightedSet = useMemo(() => new Set(highlightedSkillIds), [highlightedSkillIds]);
+
+  // defaultExpandedSkillIds が後から決まった場合（例：オンボーディングStep1で職種を選んだ直後）に反映
+  const defaultExpandedKey = defaultExpandedSkillIds.join(",");
+  useEffect(() => {
+    if (defaultExpandedSkillIds.length === 0) return;
+    setExpandedSkills((prev) => {
+      const next = { ...prev };
+      defaultExpandedSkillIds.forEach((id) => {
+        if (next[id] === undefined) {
+          next[id] = true;
+        }
+      });
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultExpandedKey]);
 
   const toggleAccordion = (skillId: number) => {
     setExpandedSkills((prev) => ({
@@ -29,11 +81,9 @@ export default function SkillChecklist({
   const handleCheck = async (skillId: number, itemId: number, skillName: string) => {
     const result = await onToggleCheck(skillId, itemId);
     if (result && result.newLevel > result.oldLevel) {
-      // レベル昇格通知
       setLevelUpSkillId(skillId);
       setLevelUpMessage(`${skillName} のスキルレベルが Lv.${result.newLevel} に昇格しました`);
 
-      // 4秒後に発光とメッセージを消去
       setTimeout(() => {
         setLevelUpSkillId(null);
         setLevelUpMessage(null);
@@ -41,17 +91,203 @@ export default function SkillChecklist({
     }
   };
 
+  const renderSkillCard = (skill: Skill) => {
+    const userSkill = userSkills.find((s) => s.skill_id === skill.id);
+    const isExpanded = !!expandedSkills[skill.id];
+    const isHighlighted = highlightedSet.has(skill.id);
+    const currentLevel = userSkill?.level || 1;
+    const totalPoint = userSkill?.total_point ?? 0;
+    const checkedIds = userSkill?.checked_item_ids || [];
+    const isGlow = levelUpSkillId === skill.id;
+    const relatedCourses = skillCourseMap ? skillCourseMap[String(skill.id)] || [] : [];
+
+    // 次のレベルまでの必要ポイント計算
+    const nextThreshold = skill.thresholds.find((th) => th.level === currentLevel + 1);
+    const currentThreshold = skill.thresholds.find((th) => th.level === currentLevel);
+    const pointsToNext = nextThreshold ? Math.max(0, nextThreshold.min_point - totalPoint) : null;
+
+    // レベル内プログレス率
+    let progressPct = 100;
+    if (nextThreshold && currentThreshold) {
+      const range = nextThreshold.min_point - currentThreshold.min_point;
+      const currentInRange = totalPoint - currentThreshold.min_point;
+      progressPct = range > 0 ? Math.min(100, Math.max(0, Math.round((currentInRange / range) * 100))) : 100;
+    }
+
+    return (
+      <div
+        key={skill.id}
+        className={`border rounded-xl overflow-hidden transition-all duration-300 ${
+          isGlow
+            ? "border-indigo-500 ring-2 ring-indigo-500/20 shadow-md bg-indigo-50/10"
+            : isHighlighted
+            ? "border-indigo-300/90 dark:border-indigo-700/80 shadow-xs hover:border-indigo-400 dark:hover:border-indigo-600"
+            : "border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700"
+        }`}
+      >
+        {/* アコーディオンヘッダー（button 内に Link をネストしない構造） */}
+        <div className="w-full px-4 sm:px-5 py-3.5 bg-slate-50/70 dark:bg-[#161d2d]/60 hover:bg-slate-100/70 dark:hover:bg-[#1a2336] flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors">
+          <button
+            type="button"
+            onClick={() => toggleAccordion(skill.id)}
+            aria-expanded={isExpanded}
+            className="flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left cursor-pointer min-w-0"
+          >
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">{skill.name}</span>
+              {isHighlighted && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-2 py-0.5 rounded-full">
+                  <Sparkles className="w-2.5 h-2.5" />
+                  目標職種の重点
+                </span>
+              )}
+              <span className="text-xs text-slate-500 dark:text-slate-400 hidden md:inline">
+                {skill.description}
+              </span>
+            </div>
+
+            {/* レベル・素点・あと○ptプログレス */}
+            <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap shrink-0">
+              {/* プログレスバー */}
+              {pointsToNext !== null ? (
+                <div className="flex items-center gap-2 bg-white dark:bg-slate-900 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700">
+                  <span className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+                    次Lvまで <span className="font-bold text-indigo-600 dark:text-indigo-400">あと {pointsToNext}pt</span>
+                  </span>
+                  <div className="w-14 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-200 dark:border-slate-700">
+                    <div
+                      className="h-full bg-indigo-600 dark:bg-indigo-500 rounded-full transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <span className="text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-bold px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+                  MAX LEVEL
+                </span>
+              )}
+
+              <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-indigo-600 text-white shadow-xs">
+                Lv.{currentLevel}
+              </span>
+              <span className="text-xs text-slate-700 dark:text-slate-300 font-mono font-semibold bg-white dark:bg-slate-800 px-2 py-1 rounded border border-slate-200 dark:border-slate-700">
+                {totalPoint} pt
+              </span>
+              {isExpanded ? (
+                <ChevronUp className="w-4 h-4 text-slate-400" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-400" />
+              )}
+            </div>
+          </button>
+
+          {relatedCourses.length > 0 && !compactMode && (
+            <Link
+              href={`/courses?skill_id=${skill.id}`}
+              className="inline-flex items-center gap-1 self-start sm:self-center text-[11px] font-semibold bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 px-2.5 py-1 rounded-md transition-colors shrink-0"
+              title={`${skill.name} に関連する学習コースを見る`}
+            >
+              <BookOpen className="w-3 h-3" />
+              <span>関連コース ({relatedCourses.length})</span>
+            </Link>
+          )}
+        </div>
+
+        {/* アコーディオン本体 */}
+        {isExpanded && (
+          <div className="p-4 sm:p-5 bg-white dark:bg-[#121824] border-t border-slate-100 dark:border-slate-800 space-y-4">
+            {/* 閾値基準 ＆ 関連学習コースリンク */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-lg text-xs text-slate-600 dark:text-slate-400">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-bold text-slate-700 dark:text-slate-300">レベル判定基準:</span>
+                {skill.thresholds.map((th) => (
+                  <span
+                    key={th.id}
+                    className={`px-2 py-0.5 rounded text-xs ${
+                      th.level === currentLevel
+                        ? "bg-indigo-600 text-white font-bold"
+                        : "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+                    }`}
+                  >
+                    Lv.{th.level}: {th.min_point}~{th.max_point === 999 ? "∞" : th.max_point}pt
+                  </span>
+                ))}
+              </div>
+              {relatedCourses.length > 0 && !compactMode && (
+                <Link
+                  href={`/courses?skill_id=${skill.id}`}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                >
+                  <span>このスキルを学ぶ</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
+            </div>
+
+            {/* チェック項目グリッド */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {skill.items.map((item) => {
+                const isChecked = checkedIds.includes(item.id);
+                return (
+                  <label
+                    key={item.id}
+                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
+                      isChecked
+                        ? "bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-800/80 text-slate-900 dark:text-slate-100 shadow-xs"
+                        : "bg-white dark:bg-slate-900/40 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => handleCheck(skill.id, item.id, skill.name)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <div className="flex-1 text-xs leading-relaxed font-medium">
+                      <span>{item.title}</span>
+                    </div>
+                    <span className="text-xs font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
+                      +{item.point}pt
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // compactMode かつ highlightedSkillIds がある場合は重点スキルを先頭にまとめる
+  const prioritySkills = useMemo(() => {
+    if (!compactMode || highlightedSkillIds.length === 0) return [];
+    return categories.flatMap((c) => c.skills).filter((s) => highlightedSet.has(s.id));
+  }, [categories, compactMode, highlightedSet, highlightedSkillIds.length]);
+
+  const remainingCategories = useMemo(() => {
+    if (!compactMode || highlightedSkillIds.length === 0) return categories;
+    return categories
+      .map((c) => ({
+        ...c,
+        skills: c.skills.filter((s) => !highlightedSet.has(s.id)),
+      }))
+      .filter((c) => c.skills.length > 0);
+  }, [categories, compactMode, highlightedSet, highlightedSkillIds.length]);
+
+  const remainingSkillCount = remainingCategories.reduce((sum, c) => sum + c.skills.length, 0);
+
   return (
-    <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-6 space-y-6">
+    <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-6">
       {/* レベルアップ通知バナー */}
       {levelUpMessage && (
         <div className="bg-indigo-600 dark:bg-indigo-950/90 text-white p-4 rounded-xl shadow-md border border-indigo-400/30 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-300">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600/30 border border-indigo-400/40 flex items-center justify-center shrink-0">
-              <TrendingUp className="w-4 h-4 text-indigo-300" />
+            <div className="w-8 h-8 rounded-lg bg-indigo-500/40 border border-indigo-400/40 flex items-center justify-center shrink-0">
+              <TrendingUp className="w-4 h-4 text-indigo-200" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-indigo-300 uppercase tracking-wider">Level Promotion</p>
+              <p className="text-xs font-semibold text-indigo-200 uppercase tracking-wider">Level Promotion</p>
               <p className="font-bold text-sm sm:text-base text-white">{levelUpMessage}</p>
             </div>
           </div>
@@ -62,157 +298,74 @@ export default function SkillChecklist({
       )}
 
       <div>
-        <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+        <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <CheckCircle2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-          <span>スキル詳細チェックリスト</span>
+          <span>{title}</span>
         </h2>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-          各項目をチェックすると、配点に応じて合計スコアとスキルレベル (1〜5) が即時計算・反映されます。
-        </p>
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
       </div>
 
-      <div className="space-y-6">
-        {categories.map((category) => (
-          <div key={category.id} className="space-y-3">
-            <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-lg flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400"></span>
-              <span>{category.name}</span>
+      {/* compactMode（オンボーディング向け）: 重点スキルを優先展開 + その他トグル */}
+      {compactMode && prioritySkills.length > 0 ? (
+        <div className="space-y-5">
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/80 px-3 py-1.5 rounded-lg flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>選択した目標職種の重点スキル（まずはここからチェック）</span>
             </h3>
-
-            <div className="space-y-2.5">
-              {category.skills.map((skill) => {
-                const userSkill = userSkills.find((s) => s.skill_id === skill.id);
-                const isExpanded = !!expandedSkills[skill.id];
-                const currentLevel = userSkill?.level || 1;
-                const totalPoint = userSkill?.total_point ?? 0;
-                const checkedIds = userSkill?.checked_item_ids || [];
-                const isGlow = levelUpSkillId === skill.id;
-
-                // 次のレベルまでの必要ポイント計算
-                const nextThreshold = skill.thresholds.find((th) => th.level === currentLevel + 1);
-                const currentThreshold = skill.thresholds.find((th) => th.level === currentLevel);
-                const pointsToNext = nextThreshold ? Math.max(0, nextThreshold.min_point - totalPoint) : null;
-
-                // レベル内プログレス率
-                let progressPct = 100;
-                if (nextThreshold && currentThreshold) {
-                  const range = nextThreshold.min_point - currentThreshold.min_point;
-                  const currentInRange = totalPoint - currentThreshold.min_point;
-                  progressPct = Math.min(100, Math.max(0, Math.round((currentInRange / range) * 100)));
-                }
-
-                return (
-                  <div
-                    key={skill.id}
-                    className={`border rounded-xl overflow-hidden transition-all duration-300 ${
-                      isGlow
-                        ? "border-indigo-500 ring-2 ring-indigo-500/20 shadow-md bg-indigo-50/10"
-                        : "border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700"
-                    }`}
-                  >
-                    {/* アコーディオンヘッダー */}
-                    <button
-                      onClick={() => toggleAccordion(skill.id)}
-                      className="w-full px-4 sm:px-5 py-3.5 bg-slate-50/70 dark:bg-[#161d2d]/60 hover:bg-slate-100/70 dark:hover:bg-[#1a2336] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">{skill.name}</span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 hidden md:inline">{skill.description}</span>
-                      </div>
-
-                      {/* レベル・素点・あと○ptプログレス */}
-                      <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
-                        {/* プログレスバー */}
-                        {pointsToNext !== null ? (
-                          <div className="flex items-center gap-2 bg-white dark:bg-slate-900 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700">
-                            <span className="text-xs text-slate-600 dark:text-slate-400 font-medium">
-                              次Lvまで <span className="font-bold text-indigo-600 dark:text-indigo-400">あと {pointsToNext}pt</span>
-                            </span>
-                            <div className="w-16 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-200 dark:border-slate-700">
-                              <div
-                                className="h-full bg-indigo-600 dark:bg-indigo-500 rounded-full transition-all duration-300"
-                                style={{ width: `${progressPct}%` }}
-                              />
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-bold px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
-                            MAX LEVEL
-                          </span>
-                        )}
-
-                        <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-indigo-600 text-white shadow-xs">
-                          Lv.{currentLevel}
-                        </span>
-                        <span className="text-xs text-slate-700 dark:text-slate-300 font-mono font-semibold bg-white dark:bg-slate-800 px-2 py-1 rounded border border-slate-200 dark:border-slate-700">
-                          {totalPoint} pt
-                        </span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 text-slate-400" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-slate-400" />
-                        )}
-                      </div>
-                    </button>
-
-                    {/* アコーディオン本体 */}
-                    {isExpanded && (
-                      <div className="p-4 sm:p-5 bg-white dark:bg-[#121824] border-t border-slate-100 dark:border-slate-800 space-y-4">
-                        {/* 閾値基準 */}
-                        <div className="bg-slate-50 dark:bg-slate-900/60 p-3 rounded-lg text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-slate-700 dark:text-slate-300">レベル判定基準:</span>
-                          {skill.thresholds.map((th) => (
-                            <span
-                              key={th.id}
-                              className={`px-2 py-0.5 rounded text-xs ${
-                                th.level === currentLevel
-                                  ? "bg-indigo-600 text-white font-bold"
-                                  : "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
-                              }`}
-                            >
-                              Lv.{th.level}: {th.min_point}~{th.max_point === 999 ? "∞" : th.max_point}pt
-                            </span>
-                          ))}
-                        </div>
-
-                        {/* チェック項目グリッド */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                          {skill.items.map((item) => {
-                            const isChecked = checkedIds.includes(item.id);
-                            return (
-                              <label
-                                key={item.id}
-                                className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
-                                  isChecked
-                                    ? "bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-800/80 text-slate-900 dark:text-slate-100 shadow-xs"
-                                    : "bg-white dark:bg-slate-900/40 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                                }`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={() => handleCheck(skill.id, item.id, skill.name)}
-                                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                                />
-                                <div className="flex-1 text-xs leading-relaxed font-medium">
-                                  <span>{item.title}</span>
-                                </div>
-                                <span className="text-xs font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
-                                  +{item.point}pt
-                                </span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            <div className="space-y-2.5">{prioritySkills.map((skill) => renderSkillCard(skill))}</div>
           </div>
-        ))}
-      </div>
+
+          {remainingSkillCount > 0 && (
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-4">
+              <button
+                type="button"
+                onClick={() => setShowAllInCompact((prev) => !prev)}
+                className="w-full py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-900/60 dark:hover:bg-slate-800/80 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                {showAllInCompact ? (
+                  <>
+                    <ChevronUp className="w-4 h-4" />
+                    <span>その他のスキルを閉じる</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-4 h-4" />
+                    <span>その他のスキルも表示する（残り {remainingSkillCount} スキル）</span>
+                  </>
+                )}
+              </button>
+
+              {showAllInCompact && (
+                <div className="space-y-6">
+                  {remainingCategories.map((category) => (
+                    <div key={category.id} className="space-y-3">
+                      <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400"></span>
+                        <span>{category.name}</span>
+                      </h3>
+                      <div className="space-y-2.5">{category.skills.map((skill) => renderSkillCard(skill))}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* 通常表示（ダッシュボード等）：カテゴリ別に全スキル表示 */
+        <div className="space-y-6">
+          {categories.map((category) => (
+            <div key={category.id} className="space-y-3">
+              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-lg flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400"></span>
+                <span>{category.name}</span>
+              </h3>
+              <div className="space-y-2.5">{category.skills.map((skill) => renderSkillCard(skill))}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -3,8 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
-import { Layers, Lock, Mail, AlertCircle, ArrowRight, CheckCircle2, Shield } from "lucide-react";
-import Link from "next/link";
+import { Layers, Lock, Mail, AlertCircle, ArrowRight, CheckCircle2, Shield, Sparkles } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,11 +18,11 @@ export default function LoginPage() {
   if (isAuthenticated) {
     return (
       <div className="max-w-md mx-auto mt-20 p-8 bg-white dark:bg-[#121824] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm text-center space-y-4">
-        <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+        <div className="w-12 h-12 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center mx-auto">
           <CheckCircle2 className="w-6 h-6" />
         </div>
         <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">すでにログインしています</h2>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-500 dark:text-slate-400">
           マイダッシュボードまたは各学習コースをご利用いただけます。
         </p>
         <button
@@ -47,11 +46,16 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      await login(email, password);
-      router.push("/");
-    } catch (err: any) {
+      const user = await login(email, password);
+      if (user.should_show_onboarding) {
+        router.push("/onboarding");
+      } else {
+        router.push("/");
+      }
+    } catch (err: unknown) {
       console.error("Login failed:", err);
-      setError(err?.message || "ログインに失敗しました。入力内容をご確認ください。");
+      const message = err instanceof Error ? err.message : "ログインに失敗しました。入力内容をご確認ください。";
+      setError(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -66,25 +70,25 @@ export default function LoginPage() {
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight flex items-center justify-center gap-2">
           <span>Currere</span>
-          <span className="text-sm font-normal text-slate-400">| クレレ</span>
+          <span className="text-sm font-normal text-slate-400 dark:text-slate-500">| クレレ</span>
         </h1>
-        <p className="text-xs text-slate-500">
-          自律型スキル管理・LMS・ナレッジプラットフォーム
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          キャリア＆ナレッジハブ
         </p>
       </div>
 
       {/* ログインフォームカード */}
       <div className="bg-white dark:bg-[#121824] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-8 space-y-6">
-        <div className="border-b border-slate-100 pb-4">
+        <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
           <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">アカウントへサインイン</h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             登録済みの社内メールアドレスとパスワードでログインしてください。
           </p>
         </div>
 
         {error && (
-          <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700 animate-fadeIn">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <div className="p-3.5 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-800 rounded-xl flex items-start gap-2.5 text-xs text-red-700 dark:text-rose-300">
+            <AlertCircle className="w-4 h-4 text-red-600 dark:text-rose-400 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
@@ -92,11 +96,11 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* メールアドレス入力 */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-700">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
               社内メールアドレス <span className="text-red-500">*</span>
             </label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
                 <Mail className="w-4 h-4" />
               </div>
               <input
@@ -105,18 +109,18 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="yamada@example.com"
-                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50/60 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all text-slate-900 placeholder:text-slate-400"
+                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50/60 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 dark:focus:border-indigo-500 transition-all text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
           </div>
 
           {/* パスワード入力 */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-700">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
               パスワード <span className="text-red-500">*</span>
             </label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
                 <Lock className="w-4 h-4" />
               </div>
               <input
@@ -125,7 +129,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50/60 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all text-slate-900 placeholder:text-slate-400"
+                className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50/60 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 dark:focus:border-indigo-500 transition-all text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -150,22 +154,44 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {/* 初期パスワード・検証用ヒント（案Bに基づく親切な案内カード） */}
-        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs space-y-2 text-slate-600">
-          <div className="flex items-center gap-1.5 font-bold text-slate-800">
-            <Shield className="w-3.5 h-3.5 text-indigo-600" />
+        {/* 初期パスワード・検証用ヒント */}
+        <div className="bg-slate-50 dark:bg-slate-900/70 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-xs space-y-2.5 text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
+            <Shield className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>初期アカウント・パスワードのご案内</span>
           </div>
-          <p className="text-[11px] text-slate-500 leading-relaxed">
-            全アカウントの初期パスワードは <code className="bg-white dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-bold text-indigo-700 dark:text-indigo-400">password123</code> に設定されています。
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            全アカウントの初期パスワードは{" "}
+            <code className="bg-white dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-bold text-indigo-700 dark:text-indigo-400">
+              password123
+            </code>{" "}
+            に設定されています。
           </p>
-          <div className="pt-1 text-[11px] space-y-1 text-slate-500">
-            <div className="font-semibold text-slate-700">登録済みメールアドレス例:</div>
-            <ul className="list-disc list-inside space-y-0.5 pl-1">
-              <li><span className="font-mono text-slate-800">yamada@example.com</span>（山田 課長 / 管理職）</li>
-              <li><span className="font-mono text-slate-800">admin@example.com</span>（高橋 管理者 / 管理者）</li>
-              <li><span className="font-mono text-slate-800">creator@example.com</span>（小林 クリエイター / 作成者）</li>
-              <li><span className="font-mono text-slate-800">sato@example.com</span>（佐藤 開発 / 一般社員）</li>
+          <div className="pt-1 text-[11px] space-y-1.5 text-slate-500 dark:text-slate-400">
+            <div className="font-semibold text-slate-700 dark:text-slate-300">登録済みメールアドレス例:</div>
+            <ul className="space-y-1 pl-1">
+              <li className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-mono text-indigo-700 dark:text-indigo-300 font-semibold">newcomer@example.com</span>
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.2 rounded">
+                  <Sparkles className="w-2.5 h-2.5" />
+                  初回オンボーディング体験用
+                </span>
+              </li>
+              <li>
+                <span className="font-mono text-slate-800 dark:text-slate-200">sato@example.com</span>（佐藤 開発 / 一般社員）
+              </li>
+              <li>
+                <span className="font-mono text-slate-800 dark:text-slate-200">yamada@example.com</span>（山田 課長 / 管理職）
+              </li>
+              <li>
+                <span className="font-mono text-slate-800 dark:text-slate-200">creator@example.com</span>（小林 クリエイター / 作成者）
+              </li>
+              <li>
+                <span className="font-mono text-sky-700 dark:text-sky-300 font-semibold">sales@example.com</span>（営業担当 / 業務経歴書閲覧・出力用）
+              </li>
+              <li>
+                <span className="font-mono text-slate-800 dark:text-slate-200">admin@example.com</span>（高橋 管理者 / 管理者）
+              </li>
             </ul>
           </div>
         </div>

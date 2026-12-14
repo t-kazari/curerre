@@ -2,6 +2,11 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# PDF日本語出力用フォント（軽量なIPAゴシック）をインストール
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends fonts-ipafont-gothic && \
+    rm -rf /var/lib/apt/lists/*
+
 # セキュリティ: 非rootユーザー・グループ作成
 RUN addgroup --system --gid 1001 appgroup && \
     adduser --system --uid 1001 --ingroup appgroup appuser

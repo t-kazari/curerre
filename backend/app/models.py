@@ -2,6 +2,7 @@ from datetime import datetime
 from sqlalchemy import (
     Column,
     Integer,
+    Float,
     String,
     Boolean,
     ForeignKey,
@@ -30,6 +31,10 @@ class User(Base):
     is_mentor = Column(Boolean, default=False)
     teams_id = Column(String(120), nullable=True)
     hashed_password = Column(String(255), nullable=True)
+    onboarding_status = Column(String(30), nullable=False, default="not_started", server_default="not_started")
+    onboarding_completed_at = Column(DateTime, nullable=True)
+    login_count = Column(Integer, nullable=False, default=0, server_default="0")
+    last_login_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     target_job_type = relationship("JobType", back_populates="users")
@@ -97,6 +102,29 @@ class User(Base):
     study_group_memberships = relationship("StudyGroupMember", back_populates="user", cascade="all, delete-orphan")
     organized_events = relationship("StudyEvent", back_populates="organizer", cascade="all, delete-orphan")
     event_participations = relationship("StudyEventParticipant", back_populates="user", cascade="all, delete-orphan")
+
+    # 業務経歴書リレーション
+    career_profile = relationship("UserCareerProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    career_skills = relationship(
+        "UserCareerSkill",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        order_by="UserCareerSkill.sort_order",
+    )
+    project_histories = relationship(
+        "UserProjectHistory",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        order_by="UserProjectHistory.sort_order",
+    )
+
+    # MCP 個人APIトークン (PAT) リレーション
+    api_tokens = relationship(
+        "UserApiToken",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        order_by="desc(UserApiToken.created_at)",
+    )
 
 
 
@@ -661,5 +689,94 @@ class StudyEventParticipant(Base):
 
     event = relationship("StudyEvent", back_populates="participants")
     user = relationship("User", back_populates="event_participations")
+
+
+# ==========================================
+# Phase 13: 業務経歴書（現場アサイン提出用）モデル群
+# テーブル物理名: 全て小文字英単語スネークケース厳守
+# ==========================================
+
+class UserCareerProfile(Base):
+    __tablename__ = "user_career_profile"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    company_name = Column(String(150), nullable=True)
+    full_name = Column(String(100), nullable=True)
+    full_name_kana = Column(String(100), nullable=True)
+    initial = Column(String(20), nullable=True)
+    employee_code = Column(String(50), nullable=True)
+    gender = Column(String(30), nullable=True)
+    birth_date = Column(Date, nullable=True)
+    address_prefecture = Column(String(20), nullable=True)
+    address_detail = Column(String(255), nullable=True)
+    nearest_station = Column(String(100), nullable=True)
+    education = Column(String(255), nullable=True)
+    career_start_ym = Column(String(7), nullable=True)  # YYYY-MM
+    self_pr = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="career_profile")
+
+
+class UserCareerSkill(Base):
+    __tablename__ = "user_career_skill"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False, index=True)
+    skill_id = Column(Integer, ForeignKey("skill.id", ondelete="SET NULL"), nullable=True, index=True)
+    skill_name = Column(String(100), nullable=False)
+    category_name = Column(String(100), nullable=True)
+    experience_years = Column(Float, nullable=False, default=0.0)
+    note = Column(String(255), nullable=True)
+    is_visible = Column(Boolean, nullable=False, default=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+
+    user = relationship("User", back_populates="career_skills")
+    skill = relationship("Skill")
+
+
+class UserProjectHistory(Base):
+    __tablename__ = "user_project_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False, index=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+    start_ym = Column(String(7), nullable=False)  # YYYY-MM
+    end_ym = Column(String(7), nullable=True)  # YYYY-MM (NULL = 現在)
+    industry = Column(String(100), nullable=True)
+    project_title = Column(String(150), nullable=True)
+    project_summary = Column(Text, nullable=False)
+    environment = Column(Text, nullable=True)
+    languages_tools = Column(Text, nullable=True)
+    role_name = Column(String(100), nullable=True)
+    team_size = Column(String(50), nullable=True)
+    phases = Column(String(255), nullable=True)  # JSON配列文字列またはカンマ区切り
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="project_histories")
+
+
+# ==========================================
+# Phase 14: AIエージェント連携 (MCP / PAT) モデル
+# テーブル物理名: user_api_token (小文字英単語スネークケース厳守)
+# ==========================================
+
+class UserApiToken(Base):
+    __tablename__ = "user_api_token"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    token_prefix = Column(String(24), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime, nullable=True)
+    last_used_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    user = relationship("User", back_populates="api_tokens")
 
 

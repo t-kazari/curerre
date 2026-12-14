@@ -14,6 +14,7 @@ import {
   toggleBookmark,
   fetchKnowledgeRanking,
   fetchKnowledgeTags,
+  publishSnippetApi,
   ArticleSummary,
   CodeSnippet,
   SkillCategory,
@@ -47,6 +48,9 @@ import {
   Flame,
   TrendingUp,
   Hash,
+  ClipboardCheck,
+  Lock,
+  CheckCircle2,
 } from "lucide-react";
 import CodeBlock from "@/components/CodeBlock";
 
@@ -384,7 +388,16 @@ export default function KnowledgePage() {
             </div>
 
             {/* アクションボタン */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {(currentUser?.role === "manager" || currentUser?.role === "admin") && (
+                <Link
+                  href="/admin/reviews"
+                  className="bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/90 dark:border-amber-700 font-bold py-2.5 px-4 rounded-xl transition flex items-center gap-2 text-xs sm:text-sm"
+                >
+                  <ClipboardCheck className="w-4 h-4" />
+                  <span>下書きレビュー・承認</span>
+                </Link>
+              )}
               {activeTab === "articles" ? (
                 <Link
                   href="/knowledge/articles/new"

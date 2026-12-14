@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { SupervisorSimple, MentorGratitude } from "@/lib/api";
-import { Users, Award, CheckCircle2 } from "lucide-react";
+import { Users, Award, FileText } from "lucide-react";
 
 interface SupervisorCardProps {
   supervisors: SupervisorSimple[];
@@ -93,15 +94,28 @@ export default function SupervisorCard({
                 {subordinates.map((sub) => (
                   <div
                     key={sub.id}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 text-xs"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 text-xs"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center font-bold text-xs shrink-0">
                         {sub.name.slice(0, 1)}
                       </div>
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">{sub.name}</span>
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">{sub.name}</span>
+                        {sub.department && (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+                            {sub.department}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">{sub.department}</span>
+                    <Link
+                      href={`/career/${sub.id}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 text-[11px] font-bold transition-colors shrink-0"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>業務経歴書</span>
+                    </Link>
                   </div>
                 ))}
               </div>

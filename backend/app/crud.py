@@ -1,5 +1,6 @@
-from typing import List, Optional, Dict
-from datetime import datetime
+from typing import List, Optional, Dict, Set
+from datetime import date, datetime, timedelta
+import json
 import re
 from fastapi import HTTPException
 from sqlalchemy import or_, desc, asc
@@ -111,7 +112,85 @@ def check_access_permission(db: Session, target_user_id: int, viewer_user_id: in
     return False
 
 
-def get_user_profile(db: Session, target_user_id: int, viewer_user_id: int) -> Optional[schemas.UserPublicProfile]:
+def get_all_supervisor_ids(db: Session, subordinate_id: int) -> Set[int]:
+    """循環参照対策付き BFS で対象ユーザーの全階層上長IDを再帰取得（SQLite / PostgreSQL 16 両対応）"""
+    visited: Set[int] = set()
+    frontier: Set[int] = {subordinate_id}
+    while frontier:
+        rows = (
+            db.query(models.UserSupervisor.supervisor_id)
+            .filter(models.UserSupervisor.subordinate_id.in_(list(frontier)))
+            .all()
+        )
+        next_frontier = {r[0] for r in rows} - visited - {subordinate_id}
+        visited.update(next_frontier)
+        frontier = next_frontier
+    return visited
+
+
+def get_all_subordinate_ids(db: Session, supervisor_id: int) -> Set[int]:
+    """循環参照対策付き逆方向 BFS で閲覧者配下の全階層部下IDを一括取得（/api/talent N+1 防止用）"""
+    visited: Set[int] = set()
+    frontier: Set[int] = {supervisor_id}
+    while frontier:
+        rows = (
+            db.query(models.UserSupervisor.subordinate_id)
+            .filter(models.UserSupervisor.supervisor_id.in_(list(frontier)))
+            .all()
+        )
+        next_frontier = {r[0] for r in rows} - visited - {supervisor_id}
+        visited.update(next_frontier)
+        frontier = next_frontier
+    return visited
+
+
+def is_recursive_supervisor(db: Session, subordinate_id: int, potential_supervisor_id: int) -> bool:
+    """potential_supervisor_id が subordinate_id の直属または上位階層の上長であるかを判定"""
+    if subordinate_id == potential_supervisor_id:
+        return False
+    return potential_supervisor_id in get_all_supervisor_ids(db, subordinate_id)
+
+
+def check_career_sheet_view_permission(
+    db: Session,
+    target_user_id: int,
+    viewer_user_id: int,
+    viewer: Optional[models.User] = None,
+    viewer_all_subordinate_ids: Optional[Set[int]] = None,
+) -> bool:
+    """業務経歴書の閲覧・出力権限チェック（本人 / admin / manager / sales / 全階層上長）"""
+    if target_user_id == viewer_user_id:
+        return True
+    v = viewer or db.query(models.User).filter(models.User.id == viewer_user_id).first()
+    if not v:
+        return False
+    if v.role in ("admin", "manager", "sales"):
+        return True
+    if viewer_all_subordinate_ids is not None:
+        return target_user_id in viewer_all_subordinate_ids
+    return is_recursive_supervisor(db, subordinate_id=target_user_id, potential_supervisor_id=viewer_user_id)
+
+
+def check_career_sheet_edit_permission(
+    db: Session,
+    target_user_id: int,
+    viewer_user_id: int,
+    viewer: Optional[models.User] = None,
+) -> bool:
+    """業務経歴書の編集権限チェック（本人のみ + 管理者 admin 代理編集可。sales/上長/managerは403）"""
+    if target_user_id == viewer_user_id:
+        return True
+    v = viewer or db.query(models.User).filter(models.User.id == viewer_user_id).first()
+    return bool(v and v.role == "admin")
+
+
+def get_user_profile(
+    db: Session,
+    target_user_id: int,
+    viewer_user_id: int,
+    viewer_user: Optional[models.User] = None,
+    viewer_all_subordinate_ids: Optional[Set[int]] = None,
+) -> Optional[schemas.UserPublicProfile]:
     # Eager Loading による N+1 クエリ解消
     target_user = (
         db.query(models.User)
@@ -131,6 +210,13 @@ def get_user_profile(db: Session, target_user_id: int, viewer_user_id: int) -> O
         return None
 
     has_full_access = check_access_permission(db, target_user_id, viewer_user_id)
+    can_view_career_sheet = check_career_sheet_view_permission(
+        db,
+        target_user_id=target_user_id,
+        viewer_user_id=viewer_user_id,
+        viewer=viewer_user,
+        viewer_all_subordinate_ids=viewer_all_subordinate_ids,
+    )
 
     # 資格情報
     certifications = []
@@ -240,9 +326,12 @@ def get_user_profile(db: Session, target_user_id: int, viewer_user_id: int) -> O
         target_career_notes=target_user.target_career_notes,
         is_mentor=target_user.is_mentor,
         teams_id=target_user.teams_id,
+        onboarding_status=target_user.onboarding_status or "not_started",
+        onboarding_completed_at=target_user.onboarding_completed_at,
         certifications=certifications,
         skills=skills_summary,
         has_full_access=has_full_access,
+        can_view_career_sheet=can_view_career_sheet,
         supervisors=supervisors,
         subordinates=subordinates,
         received_gratitudes=gratitudes,
@@ -754,7 +843,11 @@ def award_badge(db: Session, user_id: int, badge_id: int) -> Optional[schemas.Ba
     return schemas.BadgeResponse.model_validate(badge)
 
 
-def get_learning_tracks(db: Session, user_id: Optional[int] = None) -> List[schemas.LearningTrackResponse]:
+def get_learning_tracks(
+    db: Session,
+    user_id: Optional[int] = None,
+    skill_id: Optional[int] = None,
+) -> List[schemas.LearningTrackResponse]:
     tracks = (
         db.query(models.LearningTrack)
         .filter(models.LearningTrack.is_published == True)
@@ -797,6 +890,8 @@ def get_learning_tracks(db: Session, user_id: Optional[int] = None) -> List[sche
         for tc in t.track_courses:
             c = tc.course
             if not c or not c.is_published or c.is_archived:
+                continue
+            if skill_id is not None and c.skill_id != skill_id:
                 continue
 
             lesson_summaries = []
@@ -849,6 +944,8 @@ def get_learning_tracks(db: Session, user_id: Optional[int] = None) -> List[sche
             )
 
         total_courses = len(course_responses)
+        if skill_id is not None and total_courses == 0:
+            continue
         track_progress_pct = int((track_completed_courses / total_courses * 100)) if total_courses > 0 else 0
 
         result.append(
@@ -875,6 +972,8 @@ def get_learning_tracks(db: Session, user_id: Optional[int] = None) -> List[sche
         models.Course.is_published == True,
         models.Course.is_archived == False,
     )
+    if skill_id is not None:
+        unassigned_query = unassigned_query.filter(models.Course.skill_id == skill_id)
     if assigned_course_ids:
         unassigned_query = unassigned_query.filter(models.Course.id.notin_(assigned_course_ids))
 
@@ -1640,6 +1739,16 @@ def toggle_cms_course_publish(db: Session, course_id: int, user: models.User) ->
 
     if course.is_published:
         notify_course_published(db, course, sender_id=user.id)
+        if course.author_id and course.author_id != user.id:
+            create_notification(
+                db,
+                user_id=course.author_id,
+                sender_id=user.id,
+                notification_type="course_published",
+                title="学習コースが承認・公開されました",
+                message=f"あなたが作成した学習コース「{course.title}」が {user.name} さんにより承認・公開されました！",
+                link_url=f"/courses/{course.id}",
+            )
 
     return course
 
@@ -2126,12 +2235,22 @@ def get_article_detail(
         raise HTTPException(status_code=404, detail="記事が見つかりません。")
 
     if not a.is_published:
-        if not viewer_id or viewer_id != a.author_id:
+        can_view_draft = False
+        if viewer_id:
+            if viewer_id == a.author_id:
+                can_view_draft = True
+            else:
+                viewer = db.query(models.User).filter(models.User.id == viewer_id).first()
+                if viewer and viewer.role in ("admin", "manager"):
+                    can_view_draft = True
+        if not can_view_draft:
             raise HTTPException(status_code=403, detail="この下書き記事を閲覧する権限がありません。")
 
-    a.views_count += 1
-    db.commit()
-    db.refresh(a)
+    # 下書きプレビュー時は閲覧数を加算しない（公開済み記事のみカウント）
+    if a.is_published:
+        a.views_count += 1
+        db.commit()
+        db.refresh(a)
 
     has_liked = False
     has_bookmarked = False
@@ -2286,6 +2405,16 @@ def get_code_snippets(
 
     if author_id:
         q = q.filter(models.CodeSnippet.author_id == author_id)
+        can_see_private = False
+        if viewer_id:
+            if viewer_id == author_id:
+                can_see_private = True
+            else:
+                viewer = db.query(models.User).filter(models.User.id == viewer_id).first()
+                if viewer and viewer.role in ("admin", "manager"):
+                    can_see_private = True
+        if not can_see_private:
+            q = q.filter(models.CodeSnippet.is_public == True)
     else:
         q = q.filter(models.CodeSnippet.is_public == True)
 
@@ -3740,6 +3869,1931 @@ def complete_study_event(db: Session, event_id: int, user: models.User) -> schem
         badge_awarded_to_organizer=badge_awarded_name,
         message=f"勉強会「{event.title}」の開催完了・実績を確定しました。",
     )
+
+
+# ==========================================
+# Phase 12: オンボーディング ＆ ネクストアクション CRUD
+# ==========================================
+
+def _recalculate_user_skill_no_commit(db: Session, user_id: int, skill_id: int) -> models.UserSkill:
+    """トランザクション内でコミットせずにスキル合計点・レベル・変動履歴を再計算"""
+    checked_items = (
+        db.query(models.SkillItem)
+        .join(models.UserSkillItem, models.UserSkillItem.skill_item_id == models.SkillItem.id)
+        .filter(
+            models.UserSkillItem.user_id == user_id,
+            models.SkillItem.skill_id == skill_id,
+        )
+        .all()
+    )
+    total_point = sum(item.point for item in checked_items)
+
+    thresholds = (
+        db.query(models.SkillThreshold)
+        .filter(models.SkillThreshold.skill_id == skill_id)
+        .order_by(models.SkillThreshold.level.asc())
+        .all()
+    )
+
+    level = 1
+    if thresholds:
+        for th in thresholds:
+            if th.min_point <= total_point:
+                level = th.level
+    else:
+        if total_point >= 101:
+            level = 5
+        elif total_point >= 61:
+            level = 4
+        elif total_point >= 31:
+            level = 3
+        elif total_point >= 11:
+            level = 2
+        else:
+            level = 1
+
+    user_skill = (
+        db.query(models.UserSkill)
+        .filter(models.UserSkill.user_id == user_id, models.UserSkill.skill_id == skill_id)
+        .first()
+    )
+
+    prev_level = user_skill.level if user_skill else 1
+    prev_point = user_skill.total_point if user_skill else 0
+
+    if not user_skill:
+        user_skill = models.UserSkill(
+            user_id=user_id,
+            skill_id=skill_id,
+            total_point=total_point,
+            level=level,
+        )
+        db.add(user_skill)
+    else:
+        user_skill.total_point = total_point
+        user_skill.level = level
+
+    if prev_level != level or prev_point != total_point:
+        db.add(
+            models.UserSkillHistory(
+                user_id=user_id,
+                skill_id=skill_id,
+                previous_level=prev_level,
+                new_level=level,
+                previous_point=prev_point,
+                new_point=total_point,
+            )
+        )
+
+    db.flush()
+    return user_skill
+
+
+def save_user_onboarding(
+    db: Session,
+    user: models.User,
+    payload: schemas.OnboardingUpdateRequest,
+) -> models.User:
+    """オンボーディング設定（目標・メモ・スキル・資格・メンター・ステータス）を1トランザクションで保存"""
+    if payload.action not in ("save_progress", "complete", "skip"):
+        raise HTTPException(
+            status_code=400,
+            detail="不正なアクションです（save_progress / complete / skip のいずれかを指定してください）",
+        )
+
+    fields_set = payload.model_fields_set
+
+    # 1. プロフィール項目更新
+    if "target_job_type_id" in fields_set:
+        if payload.target_job_type_id is not None:
+            jt = db.query(models.JobType).filter(models.JobType.id == payload.target_job_type_id).first()
+            if not jt:
+                raise HTTPException(status_code=404, detail="指定された目標職種が見つかりません")
+        user.target_job_type_id = payload.target_job_type_id
+
+    if "target_career_notes" in fields_set:
+        user.target_career_notes = payload.target_career_notes
+
+    if "is_mentor" in fields_set and payload.is_mentor is not None:
+        user.is_mentor = payload.is_mentor
+
+    if "teams_id" in fields_set:
+        user.teams_id = payload.teams_id
+
+    # 2. スキルチェック一括同期・レベル再計算
+    updated_skill_count = 0
+    if payload.skills is not None:
+        for skill_entry in payload.skills:
+            valid_item_ids = {
+                item.id
+                for item in db.query(models.SkillItem)
+                .filter(models.SkillItem.skill_id == skill_entry.skill_id)
+                .all()
+            }
+            if not valid_item_ids:
+                continue
+
+            db.query(models.UserSkillItem).filter(
+                models.UserSkillItem.user_id == user.id,
+                models.UserSkillItem.skill_item_id.in_(list(valid_item_ids)),
+            ).delete(synchronize_session=False)
+
+            dedup_checked = []
+            seen_ids = set()
+            for iid in skill_entry.checked_item_ids:
+                if iid in valid_item_ids and iid not in seen_ids:
+                    seen_ids.add(iid)
+                    dedup_checked.append(iid)
+
+            for iid in dedup_checked:
+                db.add(models.UserSkillItem(user_id=user.id, skill_item_id=iid))
+
+            db.flush()
+            _recalculate_user_skill_no_commit(db, user.id, skill_entry.skill_id)
+            updated_skill_count += 1
+
+    # 3. 保有資格同期更新（certifications が None の場合は既存資格を維持）
+    updated_cert_count = None
+    if payload.certifications is not None:
+        valid_cert_ids = {c.id for c in db.query(models.Certification.id).all()}
+        incoming_map: Dict[int, Optional[object]] = {}
+        for cert_item in payload.certifications:
+            if cert_item.certification_id not in valid_cert_ids:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"指定された資格（ID: {cert_item.certification_id}）が見つかりません",
+                )
+            incoming_map[cert_item.certification_id] = cert_item.acquired_date
+
+        existing_user_certs = (
+            db.query(models.UserCertification)
+            .filter(models.UserCertification.user_id == user.id)
+            .all()
+        )
+        existing_by_cert_id = {uc.certification_id: uc for uc in existing_user_certs}
+
+        for cert_id, uc in existing_by_cert_id.items():
+            if cert_id not in incoming_map:
+                db.delete(uc)
+            else:
+                uc.acquired_date = incoming_map[cert_id]
+
+        for cert_id, acq_date in incoming_map.items():
+            if cert_id not in existing_by_cert_id:
+                db.add(
+                    models.UserCertification(
+                        user_id=user.id,
+                        certification_id=cert_id,
+                        acquired_date=acq_date,
+                    )
+                )
+        updated_cert_count = len(incoming_map)
+
+    # 4. オンボーディングステータス遷移
+    if payload.action == "complete":
+        user.onboarding_status = "completed"
+        user.onboarding_completed_at = datetime.utcnow()
+        audit_action = "COMPLETE_ONBOARDING"
+    elif payload.action == "skip":
+        if user.onboarding_status != "completed":
+            user.onboarding_status = "skipped"
+        audit_action = "SKIP_ONBOARDING"
+    else:
+        audit_action = "SAVE_ONBOARDING_PROGRESS"
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action=audit_action,
+            target_entity="user",
+            target_id=user.id,
+            details=(
+                f"action={payload.action}, status={user.onboarding_status}, "
+                f"target_job_type_id={user.target_job_type_id}, "
+                f"skills_updated={updated_skill_count}, certs_synced={updated_cert_count}"
+            ),
+        )
+    )
+
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def get_user_next_actions(db: Session, user: models.User) -> schemas.NextActionsResponse:
+    """マイダッシュボード上部のネクストアクション・スキル↔コース相互導線用データを1リクエストで集約返却"""
+    # 1. オンボーディング進捗サマリ
+    checked_skill_rows = (
+        db.query(models.SkillItem.skill_id)
+        .join(models.UserSkillItem, models.UserSkillItem.skill_item_id == models.SkillItem.id)
+        .filter(models.UserSkillItem.user_id == user.id)
+        .distinct()
+        .all()
+    )
+    onboarding_summary = schemas.NextActionOnboardingSummary(
+        status=user.onboarding_status or "not_started",
+        has_target_job_type=user.target_job_type_id is not None,
+        checked_skills_count=len(checked_skill_rows),
+    )
+
+    # 2. 公開中コース一覧とユーザー進捗取得
+    published_courses = (
+        db.query(models.Course)
+        .options(
+            joinedload(models.Course.skill),
+            selectinload(models.Course.lessons),
+        )
+        .filter(
+            models.Course.is_published == True,
+            models.Course.is_archived == False,
+        )
+        .order_by(models.Course.sort_order.asc(), models.Course.id.asc())
+        .all()
+    )
+
+    completed_lesson_ids = {
+        r[0]
+        for r in db.query(models.UserLessonProgress.lesson_id)
+        .filter(
+            models.UserLessonProgress.user_id == user.id,
+            models.UserLessonProgress.is_completed == True,
+        )
+        .all()
+    }
+    course_prog_map = {
+        cp.course_id: cp.status
+        for cp in db.query(models.UserCourseProgress)
+        .filter(models.UserCourseProgress.user_id == user.id)
+        .all()
+    }
+
+    in_progress_courses: List[schemas.NextActionInProgressCourse] = []
+    skill_course_map: Dict[int, List[schemas.NextActionCourseBrief]] = {}
+    all_course_briefs: List[schemas.NextActionCourseBrief] = []
+
+    for c in published_courses:
+        active_lessons = [l for l in c.lessons if l.is_published is not False]
+        total_lessons = len(active_lessons)
+        comp_count = sum(1 for l in active_lessons if l.id in completed_lesson_ids)
+
+        raw_status = course_prog_map.get(c.id, "not_started")
+        if raw_status == "completed":
+            user_status = "completed"
+        elif raw_status == "enrolled" or comp_count > 0:
+            user_status = "in_progress"
+        else:
+            user_status = "not_started"
+
+        progress_pct = 100 if user_status == "completed" else (
+            int((comp_count / total_lessons) * 100) if total_lessons > 0 else 0
+        )
+
+        brief = schemas.NextActionCourseBrief(
+            id=c.id,
+            title=c.title,
+            skill_id=c.skill_id,
+            skill_name=c.skill.name if c.skill else None,
+            difficulty_level=c.difficulty_level,
+            estimated_minutes=c.estimated_minutes,
+            user_status=user_status,
+        )
+        all_course_briefs.append(brief)
+        if c.skill_id is not None:
+            skill_course_map.setdefault(c.skill_id, []).append(brief)
+
+        if user_status == "in_progress":
+            next_lesson = next((l for l in active_lessons if l.id not in completed_lesson_ids), None)
+            in_progress_courses.append(
+                schemas.NextActionInProgressCourse(
+                    course_id=c.id,
+                    title=c.title,
+                    skill_id=c.skill_id,
+                    skill_name=c.skill.name if c.skill else None,
+                    difficulty_level=c.difficulty_level,
+                    estimated_minutes=c.estimated_minutes,
+                    completed_lessons_count=comp_count,
+                    total_lessons_count=total_lessons,
+                    progress_percentage=progress_pct,
+                    next_lesson_id=next_lesson.id if next_lesson else None,
+                    next_lesson_title=next_lesson.title if next_lesson else None,
+                )
+            )
+
+    in_progress_courses.sort(key=lambda x: (-x.progress_percentage, x.course_id))
+    in_progress_courses = in_progress_courses[:3]
+
+    # 3. 目標職種に対するスキルギャップ上位3件＆おすすめコース最大3件
+    user_skills_map = {
+        us.skill_id: us.level
+        for us in db.query(models.UserSkill).filter(models.UserSkill.user_id == user.id).all()
+    }
+
+    all_gaps: List[schemas.NextActionSkillGap] = []
+    if user.target_job_type_id is not None:
+        benchmarks = (
+            db.query(models.JobTypeSkill)
+            .options(joinedload(models.JobTypeSkill.skill))
+            .filter(models.JobTypeSkill.job_type_id == user.target_job_type_id)
+            .all()
+        )
+        for bm in benchmarks:
+            curr_lvl = user_skills_map.get(bm.skill_id, 1)
+            gap = bm.target_level - curr_lvl
+            if gap > 0:
+                all_gaps.append(
+                    schemas.NextActionSkillGap(
+                        skill_id=bm.skill_id,
+                        skill_name=bm.skill.name if bm.skill else f"Skill #{bm.skill_id}",
+                        current_level=curr_lvl,
+                        target_level=bm.target_level,
+                        gap=gap,
+                        related_courses=skill_course_map.get(bm.skill_id, []),
+                    )
+                )
+        all_gaps.sort(key=lambda g: (-g.gap, -g.target_level, g.skill_id))
+
+    skill_gaps = all_gaps[:3]
+
+    recommended_courses: List[schemas.NextActionCourseBrief] = []
+    seen_rec_ids = set()
+    for g in all_gaps:
+        for cb in skill_course_map.get(g.skill_id, []):
+            if cb.user_status == "not_started" and cb.id not in seen_rec_ids:
+                seen_rec_ids.add(cb.id)
+                recommended_courses.append(cb)
+                if len(recommended_courses) >= 3:
+                    break
+        if len(recommended_courses) >= 3:
+            break
+
+    # 目標未設定またはギャップ該当コース不足時は未受講コース（初級優先）をフォールバック
+    if len(recommended_courses) < 3:
+        diff_rank = {"beginner": 0, "intermediate": 1, "advanced": 2}
+        fallback_candidates = sorted(
+            [cb for cb in all_course_briefs if cb.user_status == "not_started" and cb.id not in seen_rec_ids],
+            key=lambda cb: (diff_rank.get(cb.difficulty_level, 9), cb.id),
+        )
+        for cb in fallback_candidates:
+            seen_rec_ids.add(cb.id)
+            recommended_courses.append(cb)
+            if len(recommended_courses) >= 3:
+                break
+
+    # 4. 直近イベント最大3件（開催前）
+    now_utc = datetime.utcnow()
+    upcoming_event_models = (
+        db.query(models.StudyEvent)
+        .options(
+            joinedload(models.StudyEvent.skill),
+            selectinload(models.StudyEvent.participants),
+        )
+        .filter(
+            models.StudyEvent.status == "upcoming",
+            models.StudyEvent.start_time >= now_utc,
+        )
+        .order_by(models.StudyEvent.start_time.asc())
+        .limit(3)
+        .all()
+    )
+    upcoming_events: List[schemas.NextActionEventItem] = []
+    for ev in upcoming_event_models:
+        active_participants = [p for p in ev.participants if p.status == "attending"]
+        is_part = any(p.user_id == user.id for p in active_participants)
+        upcoming_events.append(
+            schemas.NextActionEventItem(
+                id=ev.id,
+                title=ev.title,
+                event_type=ev.event_type,
+                start_time=ev.start_time,
+                end_time=ev.end_time,
+                location_type=ev.location_type,
+                skill_id=ev.skill_id,
+                skill_name=ev.skill.name if ev.skill else None,
+                is_participating=is_part,
+                participant_count=len(active_participants),
+                capacity=ev.capacity,
+            )
+        )
+
+    # 5. ロール別サマリ
+    subordinate_rels = (
+        db.query(models.UserSupervisor)
+        .options(joinedload(models.UserSupervisor.subordinate))
+        .filter(models.UserSupervisor.supervisor_id == user.id)
+        .all()
+    )
+    subordinates_count = len(subordinate_rels)
+    incomplete_sub_count = sum(
+        1
+        for rel in subordinate_rels
+        if rel.subordinate and (rel.subordinate.onboarding_status or "not_started") != "completed"
+    )
+
+    draft_courses_count = 0
+    pending_drafts_count = 0
+    if user.role in ("admin", "manager"):
+        draft_courses_count = (
+            db.query(models.Course)
+            .filter(models.Course.is_published == False, models.Course.is_archived == False)
+            .count()
+        )
+        draft_articles_count = (
+            db.query(models.Article)
+            .filter(models.Article.is_published == False)
+            .count()
+        )
+        private_snippets_count = (
+            db.query(models.CodeSnippet)
+            .filter(models.CodeSnippet.is_public == False)
+            .count()
+        )
+        pending_drafts_count = draft_articles_count + private_snippets_count + draft_courses_count
+    elif user.role == "creator" or user.is_mentor:
+        draft_courses_count = (
+            db.query(models.Course)
+            .filter(
+                models.Course.author_id == user.id,
+                models.Course.is_published == False,
+                models.Course.is_archived == False,
+            )
+            .count()
+        )
+
+    role_summary = schemas.NextActionRoleSummary(
+        role=user.role,
+        subordinates_count=subordinates_count,
+        incomplete_onboarding_subordinates_count=incomplete_sub_count,
+        draft_courses_count=draft_courses_count,
+        pending_drafts_count=pending_drafts_count,
+    )
+
+    return schemas.NextActionsResponse(
+        onboarding=onboarding_summary,
+        in_progress_courses=in_progress_courses,
+        recommended_courses=recommended_courses,
+        upcoming_events=upcoming_events,
+        skill_gaps=skill_gaps,
+        skill_course_map=skill_course_map,
+        role_summary=role_summary,
+    )
+
+
+# ==========================================
+# Phase 13: 業務経歴書（現場アサイン提出用）CRUD
+# ==========================================
+
+def calculate_age(birth_date: Optional[date], ref_date: Optional[date] = None) -> Optional[int]:
+    """生年月日から基準日時点の満年齢を算出"""
+    if not birth_date:
+        return None
+    ref = ref_date or date.today()
+    age = ref.year - birth_date.year
+    if (ref.month, ref.day) < (birth_date.month, birth_date.day):
+        age -= 1
+    return max(0, age)
+
+
+def _parse_ym(ym: Optional[str]) -> Optional[tuple]:
+    if not ym:
+        return None
+    m = re.match(r"^\s*(\d{4})[-/](\d{1,2})\s*$", ym)
+    if not m:
+        return None
+    year, month = int(m.group(1)), int(m.group(2))
+    if not (1 <= month <= 12):
+        return None
+    return (year, month)
+
+
+def calculate_months_inclusive(
+    start_ym: Optional[str],
+    end_ym: Optional[str] = None,
+    ref_date: Optional[date] = None,
+) -> Optional[int]:
+    """期間（YYYY-MM〜YYYY-MM / None=当月）の稼働月数を両端含む (diff + 1) で算出"""
+    start_parsed = _parse_ym(start_ym)
+    if not start_parsed:
+        return None
+    sy, sm = start_parsed
+    if end_ym:
+        end_parsed = _parse_ym(end_ym)
+        if not end_parsed:
+            return None
+        ey, em = end_parsed
+    else:
+        ref = ref_date or date.today()
+        ey, em = ref.year, ref.month
+
+    months = (ey - sy) * 12 + (em - sm) + 1
+    return max(0, months)
+
+
+def format_duration_ja(months: Optional[int]) -> str:
+    """月数を '〇年〇ヶ月' 形式へ変換"""
+    if months is None:
+        return ""
+    if months <= 0:
+        return "0ヶ月"
+    years, rem = divmod(months, 12)
+    if years > 0:
+        return f"{years}年{rem}ヶ月"
+    return f"{rem}ヶ月"
+
+
+def _parse_phases(raw: Optional[str]) -> List[str]:
+    if not raw:
+        return []
+    raw_s = raw.strip()
+    if raw_s.startswith("["):
+        try:
+            parsed = json.loads(raw_s)
+            if isinstance(parsed, list):
+                return [str(x).strip() for x in parsed if str(x).strip()]
+        except Exception:
+            pass
+    return [p.strip() for p in raw_s.split(",") if p.strip()]
+
+
+def _serialize_phases(phases: List[str]) -> str:
+    cleaned = [p.strip() for p in (phases or []) if p and p.strip()]
+    return json.dumps(cleaned, ensure_ascii=False)
+
+
+def _normalize_ym_or_raise(ym: Optional[str], field_label: str, required: bool = False) -> Optional[str]:
+    if ym is None or not str(ym).strip():
+        if required:
+            raise HTTPException(status_code=400, detail=f"{field_label}は YYYY-MM 形式で入力してください")
+        return None
+    parsed = _parse_ym(str(ym))
+    if not parsed:
+        raise HTTPException(status_code=400, detail=f"{field_label}の形式が不正です（YYYY-MM 形式で入力してください）")
+    return f"{parsed[0]:04d}-{parsed[1]:02d}"
+
+
+def get_career_sheet(db: Session, target_user_id: int, viewer: models.User) -> schemas.CareerSheetResponse:
+    """閲覧権限チェックの上、業務経歴書データ一式（既存スキル・取得資格自動連携含む）を返却"""
+    target_user = (
+        db.query(models.User)
+        .options(
+            joinedload(models.User.target_job_type),
+            joinedload(models.User.career_profile),
+            selectinload(models.User.career_skills).joinedload(models.UserCareerSkill.skill),
+            selectinload(models.User.project_histories),
+            selectinload(models.User.user_certifications).joinedload(models.UserCertification.certification),
+            selectinload(models.User.user_skills),
+        )
+        .filter(models.User.id == target_user_id)
+        .first()
+    )
+    if not target_user:
+        raise HTTPException(status_code=404, detail="対象ユーザーが見つかりません")
+
+    if not check_career_sheet_view_permission(db, target_user_id=target_user_id, viewer_user_id=viewer.id, viewer=viewer):
+        raise HTTPException(
+            status_code=403,
+            detail="このユーザーの業務経歴書を閲覧する権限がありません（本人・上長・管理職・管理者・営業担当のみ）",
+        )
+
+    can_edit = check_career_sheet_edit_permission(db, target_user_id=target_user_id, viewer_user_id=viewer.id, viewer=viewer)
+
+    # 基本情報・自己アピール
+    cp = target_user.career_profile
+    if cp:
+        age = calculate_age(cp.birth_date)
+        total_exp_months = calculate_months_inclusive(cp.career_start_ym, None)
+        profile_res = schemas.CareerProfileResponse(
+            company_name=cp.company_name,
+            full_name=cp.full_name or target_user.name,
+            full_name_kana=cp.full_name_kana,
+            initial=cp.initial,
+            employee_code=cp.employee_code,
+            gender=cp.gender,
+            birth_date=cp.birth_date,
+            address_prefecture=cp.address_prefecture,
+            address_detail=cp.address_detail,
+            nearest_station=cp.nearest_station,
+            education=cp.education,
+            career_start_ym=cp.career_start_ym,
+            self_pr=cp.self_pr,
+            age=age,
+            total_experience_months=total_exp_months,
+            total_experience_label=format_duration_ja(total_exp_months) if total_exp_months is not None else None,
+            updated_at=cp.updated_at,
+        )
+    else:
+        profile_res = schemas.CareerProfileResponse(
+            full_name=target_user.name,
+        )
+
+    # Currere 保有スキル候補一覧（全マスタスキル＋現在Lv/ポイント）
+    user_skills_map = {us.skill_id: us for us in target_user.user_skills}
+    all_skills = (
+        db.query(models.Skill)
+        .options(joinedload(models.Skill.category))
+        .all()
+    )
+    currere_skills: List[schemas.CurrereLinkedSkillCandidate] = []
+    for sk in all_skills:
+        us = user_skills_map.get(sk.id)
+        currere_skills.append(
+            schemas.CurrereLinkedSkillCandidate(
+                skill_id=sk.id,
+                skill_name=sk.name,
+                category_name=sk.category.name if sk.category else "その他",
+                level=us.level if us else 1,
+                total_point=us.total_point if us else 0,
+            )
+        )
+    currere_skills.sort(key=lambda x: (-x.total_point, -x.level, x.skill_id))
+
+    # 業務経歴書スキルセット（Currere Lv 自動結合）
+    career_skills_sorted = sorted(target_user.career_skills, key=lambda x: (x.sort_order, x.id))
+    career_skills_res: List[schemas.CareerSkillResponse] = []
+    for cs in career_skills_sorted:
+        linked_us = user_skills_map.get(cs.skill_id) if cs.skill_id else None
+        career_skills_res.append(
+            schemas.CareerSkillResponse(
+                id=cs.id,
+                skill_id=cs.skill_id,
+                skill_name=cs.skill_name,
+                category_name=cs.category_name,
+                experience_years=cs.experience_years,
+                note=cs.note,
+                is_visible=bool(cs.is_visible),
+                sort_order=cs.sort_order,
+                currere_level=linked_us.level if linked_us else (1 if cs.skill_id else None),
+            )
+        )
+
+    # 取得資格（既存 user_certification 自動連携）
+    certifications_res: List[schemas.UserCertificationResponse] = []
+    for uc in target_user.user_certifications:
+        if uc.certification:
+            certifications_res.append(
+                schemas.UserCertificationResponse(
+                    id=uc.id,
+                    certification_id=uc.certification_id,
+                    name=uc.certification.name,
+                    issuer=uc.certification.issuer,
+                    acquired_date=uc.acquired_date,
+                )
+            )
+
+    # 業務経歴明細（sort_order 昇順、同順なら start_ym 降順＝最新が上）
+    projects_sorted = sorted(
+        target_user.project_histories,
+        key=lambda p: (p.sort_order, -(int(p.start_ym.replace("-", "")) if _parse_ym(p.start_ym) else 0), p.id),
+    )
+    projects_res: List[schemas.ProjectHistoryResponse] = []
+    for ph in projects_sorted:
+        dur_months = calculate_months_inclusive(ph.start_ym, ph.end_ym) or 0
+        projects_res.append(
+            schemas.ProjectHistoryResponse(
+                id=ph.id,
+                sort_order=ph.sort_order,
+                start_ym=ph.start_ym,
+                end_ym=ph.end_ym,
+                industry=ph.industry,
+                project_title=ph.project_title,
+                project_summary=ph.project_summary,
+                environment=ph.environment,
+                languages_tools=ph.languages_tools,
+                role_name=ph.role_name,
+                team_size=ph.team_size,
+                phases=_parse_phases(ph.phases),
+                duration_months=dur_months,
+                duration_label=format_duration_ja(dur_months),
+            )
+        )
+
+    return schemas.CareerSheetResponse(
+        user_id=target_user.id,
+        user_name=target_user.name,
+        user_email=target_user.email,
+        department=target_user.department,
+        role=target_user.role,
+        user_department=target_user.department,
+        user_role=target_user.role,
+        target_job_type_name=target_user.target_job_type.name if target_user.target_job_type else None,
+        age=profile_res.age,
+        total_experience_months=profile_res.total_experience_months,
+        can_view=True,
+        can_edit=can_edit,
+        profile=profile_res,
+        career_skills=career_skills_res,
+        currere_skills=currere_skills,
+        certifications=certifications_res,
+        projects=projects_res,
+    )
+
+
+def save_career_sheet(
+    db: Session,
+    target_user_id: int,
+    viewer: models.User,
+    payload: schemas.CareerSheetUpdateRequest,
+) -> schemas.CareerSheetResponse:
+    """業務経歴書（基本情報・自己PR・スキルセット・業務経歴明細）を1トランザクションで一括保存"""
+    target_user = db.query(models.User).filter(models.User.id == target_user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="対象ユーザーが見つかりません")
+
+    if not check_career_sheet_edit_permission(db, target_user_id=target_user_id, viewer_user_id=viewer.id, viewer=viewer):
+        raise HTTPException(
+            status_code=403,
+            detail="業務経歴書を編集する権限がありません（本人または管理者のみ編集可能です）",
+        )
+
+    p_in = payload.profile
+    norm_career_start_ym = _normalize_ym_or_raise(p_in.career_start_ym, "業務開始年月", required=False)
+
+    # 1. UserCareerProfile Upsert
+    cp = db.query(models.UserCareerProfile).filter(models.UserCareerProfile.user_id == target_user_id).first()
+    if not cp:
+        cp = models.UserCareerProfile(user_id=target_user_id)
+        db.add(cp)
+
+    cp.company_name = p_in.company_name
+    cp.full_name = p_in.full_name or target_user.name
+    cp.full_name_kana = p_in.full_name_kana
+    cp.initial = p_in.initial
+    cp.employee_code = p_in.employee_code
+    cp.gender = p_in.gender
+    cp.birth_date = p_in.birth_date
+    cp.address_prefecture = p_in.address_prefecture
+    cp.address_detail = p_in.address_detail
+    cp.nearest_station = p_in.nearest_station
+    cp.education = p_in.education
+    cp.career_start_ym = norm_career_start_ym
+    cp.self_pr = p_in.self_pr
+    cp.updated_at = datetime.utcnow()
+
+    # 2. UserCareerSkill 一括置換
+    valid_skill_ids = {s.id for s in db.query(models.Skill.id).all()}
+    db.query(models.UserCareerSkill).filter(models.UserCareerSkill.user_id == target_user_id).delete(
+        synchronize_session=False
+    )
+    for idx, sk in enumerate(payload.career_skills):
+        if not sk.skill_name or not sk.skill_name.strip():
+            continue
+        linked_id = sk.skill_id if (sk.skill_id is not None and sk.skill_id in valid_skill_ids) else None
+        db.add(
+            models.UserCareerSkill(
+                user_id=target_user_id,
+                skill_id=linked_id,
+                skill_name=sk.skill_name.strip(),
+                category_name=(sk.category_name or "").strip() or None,
+                experience_years=max(0.0, float(sk.experience_years)),
+                note=(sk.note or "").strip() or None,
+                is_visible=bool(sk.is_visible),
+                sort_order=sk.sort_order if sk.sort_order is not None else idx,
+            )
+        )
+
+    # 3. UserProjectHistory 一括置換
+    db.query(models.UserProjectHistory).filter(models.UserProjectHistory.user_id == target_user_id).delete(
+        synchronize_session=False
+    )
+    for idx, proj in enumerate(payload.projects):
+        norm_start = _normalize_ym_or_raise(proj.start_ym, f"案件{idx + 1}の開始年月", required=True)
+        norm_end = _normalize_ym_or_raise(proj.end_ym, f"案件{idx + 1}の終了年月", required=False)
+        if norm_end and norm_end < norm_start:
+            raise HTTPException(
+                status_code=400,
+                detail=f"案件{idx + 1}の終了年月は開始年月以降を指定してください",
+            )
+        db.add(
+            models.UserProjectHistory(
+                user_id=target_user_id,
+                sort_order=proj.sort_order if proj.sort_order is not None else idx,
+                start_ym=norm_start,
+                end_ym=norm_end,
+                industry=(proj.industry or "").strip() or None,
+                project_title=(proj.project_title or "").strip() or None,
+                project_summary=(proj.project_summary or "").strip(),
+                environment=(proj.environment or "").strip() or None,
+                languages_tools=(proj.languages_tools or "").strip() or None,
+                role_name=(proj.role_name or "").strip() or None,
+                team_size=(proj.team_size or "").strip() or None,
+                phases=_serialize_phases(proj.phases),
+            )
+        )
+
+    # 4. 監査ログ記録
+    db.add(
+        models.AuditLog(
+            operator_id=viewer.id,
+            action="UPDATE_CAREER_SHEET",
+            target_entity="career_sheet",
+            target_id=target_user_id,
+            details=f"Updated career sheet for user {target_user_id} (skills={len(payload.career_skills)}, projects={len(payload.projects)}, by={viewer.role})",
+        )
+    )
+
+    db.commit()
+    return get_career_sheet(db, target_user_id=target_user_id, viewer=viewer)
+
+
+# ==========================================
+# Phase 14: AIエージェント連携 (MCP / PAT) ＆ 承認レビュー CRUD
+# ==========================================
+
+MAX_ACTIVE_API_TOKENS = 5
+
+
+def _build_token_summary(t: models.UserApiToken, now_utc: Optional[datetime] = None) -> schemas.McpTokenSummary:
+    now = now_utc or datetime.utcnow()
+    is_expired = t.expires_at is not None and t.expires_at <= now
+    is_active = t.revoked_at is None and not is_expired
+    return schemas.McpTokenSummary(
+        id=t.id,
+        name=t.name,
+        token_prefix=t.token_prefix,
+        expires_at=t.expires_at,
+        last_used_at=t.last_used_at,
+        revoked_at=t.revoked_at,
+        is_active=is_active,
+        created_at=t.created_at,
+    )
+
+
+def list_user_api_tokens(db: Session, user: models.User) -> List[schemas.McpTokenSummary]:
+    now_utc = datetime.utcnow()
+    tokens = (
+        db.query(models.UserApiToken)
+        .filter(models.UserApiToken.user_id == user.id)
+        .order_by(models.UserApiToken.created_at.desc(), models.UserApiToken.id.desc())
+        .all()
+    )
+    return [_build_token_summary(t, now_utc) for t in tokens]
+
+
+def create_user_api_token(
+    db: Session,
+    user: models.User,
+    req: schemas.McpTokenCreateRequest,
+) -> tuple[schemas.McpTokenSummary, str]:
+    from . import auth
+
+    name = (req.name or "").strip()
+    if not name or len(name) > 100:
+        raise HTTPException(status_code=400, detail="トークン名は1〜100文字で入力してください。")
+
+    if req.expires_in_days is None or req.expires_in_days < 1 or req.expires_in_days > 365:
+        raise HTTPException(
+            status_code=400,
+            detail="有効期限は 1〜365 日の範囲で指定してください（無期限トークンは発行できません）。",
+        )
+
+    now_utc = datetime.utcnow()
+    existing = (
+        db.query(models.UserApiToken)
+        .filter(models.UserApiToken.user_id == user.id, models.UserApiToken.revoked_at.is_(None))
+        .all()
+    )
+    active_count = sum(1 for t in existing if t.expires_at is None or t.expires_at > now_utc)
+    if active_count >= MAX_ACTIVE_API_TOKENS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"有効なAPIトークンの上限（{MAX_ACTIVE_API_TOKENS}本）に達しています。不要なトークンを失効させてから再発行してください。",
+        )
+
+    plain_token, token_prefix, token_hash = auth.generate_pat_token()
+    expires_at = now_utc + timedelta(days=req.expires_in_days)
+
+    token_row = models.UserApiToken(
+        user_id=user.id,
+        name=name,
+        token_prefix=token_prefix,
+        token_hash=token_hash,
+        expires_at=expires_at,
+    )
+    db.add(token_row)
+    db.flush()
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="CREATE_API_TOKEN",
+            target_entity="user_api_token",
+            target_id=token_row.id,
+            details=f"Issued PAT '{name}' (prefix={token_prefix}, expires_in_days={req.expires_in_days})",
+        )
+    )
+    db.commit()
+    db.refresh(token_row)
+    return _build_token_summary(token_row, now_utc), plain_token
+
+
+def revoke_user_api_token(db: Session, user: models.User, token_id: int) -> schemas.McpTokenRevokeResponse:
+    token_row = (
+        db.query(models.UserApiToken)
+        .filter(models.UserApiToken.id == token_id, models.UserApiToken.user_id == user.id)
+        .first()
+    )
+    if not token_row:
+        raise HTTPException(status_code=404, detail="指定されたAPIトークンが見つかりません。")
+
+    now_utc = datetime.utcnow()
+    if token_row.revoked_at is None:
+        token_row.revoked_at = now_utc
+        db.add(
+            models.AuditLog(
+                operator_id=user.id,
+                action="REVOKE_API_TOKEN",
+                target_entity="user_api_token",
+                target_id=token_row.id,
+                details=f"Revoked PAT '{token_row.name}' (prefix={token_row.token_prefix})",
+            )
+        )
+        db.commit()
+        db.refresh(token_row)
+
+    return schemas.McpTokenRevokeResponse(
+        message="APIトークンを失効させました。",
+        id=token_row.id,
+        revoked_at=token_row.revoked_at,
+    )
+
+
+def get_admin_drafts(db: Session, user: models.User) -> schemas.AdminDraftsResponse:
+    """承認者（manager / admin）向けに全ユーザーの下書き記事・非公開スニペット・下書きコースを一括取得"""
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(
+            status_code=403,
+            detail="下書きレビュー・承認一覧を閲覧する権限がありません（管理職または管理者のみ）。",
+        )
+
+    # 1. 下書き記事 (is_published == False)
+    draft_articles = (
+        db.query(models.Article)
+        .options(
+            joinedload(models.Article.author).joinedload(models.User.target_job_type),
+            joinedload(models.Article.skill),
+        )
+        .filter(models.Article.is_published == False)
+        .order_by(models.Article.updated_at.desc(), models.Article.id.desc())
+        .all()
+    )
+    article_res: List[schemas.ArticleSummaryResponse] = []
+    for a in draft_articles:
+        plain_text = re.sub(r"[#*`>|~-]", "", a.content or "").strip()
+        excerpt = plain_text[:140] + ("..." if len(plain_text) > 140 else "")
+        article_res.append(
+            schemas.ArticleSummaryResponse(
+                id=a.id,
+                title=a.title,
+                excerpt=excerpt,
+                author_id=a.author_id,
+                author_name=a.author.name if a.author else "不明",
+                author_job_type=a.author.target_job_type.name if a.author and a.author.target_job_type else None,
+                skill_id=a.skill_id,
+                skill_name=a.skill.name if a.skill else None,
+                is_published=a.is_published,
+                tags=parse_tags_str(a.tags),
+                likes_count=a.likes_count,
+                views_count=a.views_count,
+                has_liked=False,
+                has_bookmarked=False,
+                created_at=a.created_at,
+                updated_at=a.updated_at,
+            )
+        )
+
+    # 2. 非公開スニペット (is_public == False)
+    private_snippets = (
+        db.query(models.CodeSnippet)
+        .options(
+            joinedload(models.CodeSnippet.author),
+            joinedload(models.CodeSnippet.skill),
+        )
+        .filter(models.CodeSnippet.is_public == False)
+        .order_by(models.CodeSnippet.updated_at.desc(), models.CodeSnippet.id.desc())
+        .all()
+    )
+    snippet_res: List[schemas.CodeSnippetResponse] = [
+        schemas.CodeSnippetResponse(
+            id=s.id,
+            title=s.title,
+            description=s.description,
+            filename=s.filename,
+            language=s.language,
+            code_content=s.code_content,
+            author_id=s.author_id,
+            author_name=s.author.name if s.author else "不明",
+            skill_id=s.skill_id,
+            skill_name=s.skill.name if s.skill else None,
+            is_public=s.is_public,
+            has_bookmarked=False,
+            created_at=s.created_at,
+            updated_at=s.updated_at,
+        )
+        for s in private_snippets
+    ]
+
+    # 3. 下書き学習コース (is_published == False, is_archived == False)
+    draft_courses = (
+        db.query(models.Course)
+        .options(
+            joinedload(models.Course.author),
+            joinedload(models.Course.skill),
+            joinedload(models.Course.linked_skill_item),
+            joinedload(models.Course.badge),
+            joinedload(models.Course.quiz),
+            joinedload(models.Course.track_associations).joinedload(models.LearningTrackCourse.track),
+            selectinload(models.Course.lessons),
+        )
+        .filter(models.Course.is_published == False, models.Course.is_archived == False)
+        .order_by(models.Course.id.desc())
+        .all()
+    )
+    course_res: List[schemas.CourseAdminSummary] = []
+    for c in draft_courses:
+        track = c.track_associations[0].track if c.track_associations else None
+        course_res.append(
+            schemas.CourseAdminSummary(
+                id=c.id,
+                title=c.title,
+                description=c.description,
+                skill_id=c.skill_id,
+                skill_name=c.skill.name if c.skill else None,
+                difficulty_level=c.difficulty_level,
+                estimated_minutes=c.estimated_minutes,
+                sort_order=c.sort_order,
+                is_published=c.is_published,
+                is_archived=c.is_archived,
+                author_id=c.author_id,
+                author_name=c.author.name if c.author else None,
+                track_id=track.id if track else None,
+                track_title=track.title if track else None,
+                lessons_count=len(c.lessons),
+                has_quiz=c.quiz is not None,
+                has_badge=c.badge is not None,
+                badge_tier=c.badge.badge_tier if c.badge else None,
+                badge_name=c.badge.name if c.badge else None,
+                linked_skill_item_id=c.linked_skill_item_id,
+                linked_skill_item_title=c.linked_skill_item.title if c.linked_skill_item else None,
+            )
+        )
+
+    counts = schemas.AdminDraftCounts(
+        articles=len(article_res),
+        snippets=len(snippet_res),
+        courses=len(course_res),
+        total=len(article_res) + len(snippet_res) + len(course_res),
+    )
+    return schemas.AdminDraftsResponse(
+        articles=article_res,
+        snippets=snippet_res,
+        courses=course_res,
+        counts=counts,
+        total_count=counts.total,
+    )
+
+
+def publish_or_toggle_article(
+    db: Session,
+    article_id: int,
+    user: models.User,
+    target_state: Optional[bool] = None,
+) -> schemas.ArticlePublishResponse:
+    article = db.query(models.Article).filter(models.Article.id == article_id).first()
+    if not article:
+        raise HTTPException(status_code=404, detail="記事が見つかりません。")
+
+    if article.author_id != user.id and user.role not in ("admin", "manager"):
+        raise HTTPException(status_code=403, detail="この記事を公開・非公開にする権限がありません。")
+
+    new_state = target_state if target_state is not None else (not article.is_published)
+    was_published = article.is_published
+    article.is_published = new_state
+    article.updated_at = datetime.utcnow()
+
+    is_approval = new_state and not was_published and article.author_id != user.id
+    audit_action = "APPROVE_PUBLISH_ARTICLE" if is_approval else "TOGGLE_ARTICLE_PUBLISH"
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action=audit_action,
+            target_entity="article",
+            target_id=article.id,
+            details=f"Set is_published={new_state} for article '{article.title}' (by={user.role})",
+        )
+    )
+    db.commit()
+    db.refresh(article)
+
+    if is_approval:
+        create_notification(
+            db,
+            user_id=article.author_id,
+            sender_id=user.id,
+            notification_type="article_published",
+            title="技術記事が承認・公開されました",
+            message=f"下書き記事「{article.title}」が {user.name} さんにより承認・公開されました！",
+            link_url=f"/knowledge/articles/{article.id}",
+        )
+
+    msg = "技術記事を公開しました。" if new_state else "技術記事を下書き（非公開）に戻しました。"
+    return schemas.ArticlePublishResponse(
+        id=article.id,
+        title=article.title,
+        is_published=article.is_published,
+        message=msg,
+    )
+
+
+def publish_or_toggle_snippet(
+    db: Session,
+    snippet_id: int,
+    user: models.User,
+    target_state: Optional[bool] = None,
+) -> schemas.SnippetPublishResponse:
+    snippet = db.query(models.CodeSnippet).filter(models.CodeSnippet.id == snippet_id).first()
+    if not snippet:
+        raise HTTPException(status_code=404, detail="スニペットが見つかりません。")
+
+    if snippet.author_id != user.id and user.role not in ("admin", "manager"):
+        raise HTTPException(status_code=403, detail="このスニペットを公開・非公開にする権限がありません。")
+
+    new_state = target_state if target_state is not None else (not snippet.is_public)
+    was_public = snippet.is_public
+    snippet.is_public = new_state
+    snippet.updated_at = datetime.utcnow()
+
+    is_approval = new_state and not was_public and snippet.author_id != user.id
+    audit_action = "APPROVE_PUBLISH_SNIPPET" if is_approval else "TOGGLE_SNIPPET_PUBLISH"
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action=audit_action,
+            target_entity="code_snippet",
+            target_id=snippet.id,
+            details=f"Set is_public={new_state} for snippet '{snippet.title}' (by={user.role})",
+        )
+    )
+    db.commit()
+    db.refresh(snippet)
+
+    if is_approval:
+        create_notification(
+            db,
+            user_id=snippet.author_id,
+            sender_id=user.id,
+            notification_type="snippet_published",
+            title="コードスニペットが承認・公開されました",
+            message=f"非公開スニペット「{snippet.title}」が {user.name} さんにより承認・公開されました！",
+            link_url="/knowledge",
+        )
+
+    msg = "コードスニペットを公開しました。" if new_state else "コードスニペットを非公開に戻しました。"
+    return schemas.SnippetPublishResponse(
+        id=snippet.id,
+        title=snippet.title,
+        is_public=snippet.is_public,
+        message=msg,
+    )
+
+
+# --- MCP バックエンド専用ツール CRUD（多層公開安全ガード・二重ロック実装） ---
+
+def mcp_list_skills(db: Session) -> list:
+    categories = (
+        db.query(models.SkillCategory)
+        .options(selectinload(models.SkillCategory.skills))
+        .order_by(models.SkillCategory.sort_order.asc())
+        .all()
+    )
+    return [
+        {
+            "category_id": cat.id,
+            "category_name": cat.name,
+            "skills": [
+                {
+                    "skill_id": sk.id,
+                    "name": sk.name,
+                    "description": sk.description,
+                }
+                for sk in cat.skills
+            ],
+        }
+        for cat in categories
+    ]
+
+
+def mcp_search_articles(
+    db: Session,
+    query: Optional[str] = None,
+    skill_id: Optional[int] = None,
+    tag: Optional[str] = None,
+    limit: int = 10,
+) -> list:
+    """公開済み技術記事のみを検索（他者の下書きは絶対に露出しない）"""
+    safe_limit = max(1, min(limit, 50))
+    q = (
+        db.query(models.Article)
+        .options(joinedload(models.Article.author), joinedload(models.Article.skill))
+        .filter(models.Article.is_published == True)
+    )
+    if skill_id:
+        q = q.filter(models.Article.skill_id == skill_id)
+    if tag and tag.strip():
+        clean_tag = tag.strip().lstrip("#").strip()
+        q = q.filter(models.Article.tags.ilike(f"%{clean_tag}%"))
+    if query and query.strip():
+        s = f"%{query.strip()}%"
+        q = q.filter(
+            or_(
+                models.Article.title.ilike(s),
+                models.Article.content.ilike(s),
+                models.Article.tags.ilike(s),
+            )
+        )
+    articles = q.order_by(models.Article.created_at.desc()).limit(safe_limit).all()
+    return [
+        {
+            "id": a.id,
+            "title": a.title,
+            "excerpt": re.sub(r"[#*`>|~-]", "", a.content or "").strip()[:160],
+            "author_name": a.author.name if a.author else "不明",
+            "skill_id": a.skill_id,
+            "skill_name": a.skill.name if a.skill else None,
+            "tags": parse_tags_str(a.tags),
+            "likes_count": a.likes_count,
+            "is_published": True,
+            "created_at": a.created_at.isoformat(),
+        }
+        for a in articles
+    ]
+
+
+def mcp_get_article(db: Session, user: models.User, article_id: int) -> dict:
+    """公開済み記事または本人の下書き記事のみ取得（他者の下書きは admin でも MCP では拒否）"""
+    a = (
+        db.query(models.Article)
+        .options(joinedload(models.Article.author), joinedload(models.Article.skill))
+        .filter(models.Article.id == article_id)
+        .first()
+    )
+    if not a:
+        raise HTTPException(status_code=404, detail="記事が見つかりません。")
+    if not a.is_published and a.author_id != user.id:
+        raise HTTPException(status_code=403, detail="他者の下書き記事は MCP 経由では閲覧できません。")
+    return {
+        "id": a.id,
+        "title": a.title,
+        "content": a.content,
+        "author_id": a.author_id,
+        "author_name": a.author.name if a.author else "不明",
+        "skill_id": a.skill_id,
+        "skill_name": a.skill.name if a.skill else None,
+        "tags": parse_tags_str(a.tags),
+        "is_published": a.is_published,
+        "likes_count": a.likes_count,
+        "created_at": a.created_at.isoformat(),
+        "updated_at": a.updated_at.isoformat(),
+    }
+
+
+def mcp_search_snippets(
+    db: Session,
+    query: Optional[str] = None,
+    skill_id: Optional[int] = None,
+    language: Optional[str] = None,
+    limit: int = 10,
+) -> list:
+    """公開済みコードスニペットのみ検索（他者の非公開スニペットは絶対に露出しない）"""
+    safe_limit = max(1, min(limit, 50))
+    q = (
+        db.query(models.CodeSnippet)
+        .options(joinedload(models.CodeSnippet.author), joinedload(models.CodeSnippet.skill))
+        .filter(models.CodeSnippet.is_public == True)
+    )
+    if skill_id:
+        q = q.filter(models.CodeSnippet.skill_id == skill_id)
+    if language and language.strip():
+        q = q.filter(models.CodeSnippet.language.ilike(language.strip()))
+    if query and query.strip():
+        s = f"%{query.strip()}%"
+        q = q.filter(
+            or_(
+                models.CodeSnippet.title.ilike(s),
+                models.CodeSnippet.description.ilike(s),
+                models.CodeSnippet.filename.ilike(s),
+                models.CodeSnippet.code_content.ilike(s),
+            )
+        )
+    snippets = q.order_by(models.CodeSnippet.created_at.desc()).limit(safe_limit).all()
+    return [
+        {
+            "id": s.id,
+            "title": s.title,
+            "description": s.description,
+            "filename": s.filename,
+            "language": s.language,
+            "author_name": s.author.name if s.author else "不明",
+            "skill_id": s.skill_id,
+            "skill_name": s.skill.name if s.skill else None,
+            "is_public": True,
+            "created_at": s.created_at.isoformat(),
+        }
+        for s in snippets
+    ]
+
+
+def mcp_get_snippet(db: Session, user: models.User, snippet_id: int) -> dict:
+    """公開済みスニペットまたは本人の非公開スニペットのみ取得"""
+    s = (
+        db.query(models.CodeSnippet)
+        .options(joinedload(models.CodeSnippet.author), joinedload(models.CodeSnippet.skill))
+        .filter(models.CodeSnippet.id == snippet_id)
+        .first()
+    )
+    if not s:
+        raise HTTPException(status_code=404, detail="スニペットが見つかりません。")
+    if not s.is_public and s.author_id != user.id:
+        raise HTTPException(status_code=403, detail="他者の非公開スニペットは MCP 経由では閲覧できません。")
+    return {
+        "id": s.id,
+        "title": s.title,
+        "description": s.description,
+        "filename": s.filename,
+        "language": s.language,
+        "code_content": s.code_content,
+        "author_id": s.author_id,
+        "author_name": s.author.name if s.author else "不明",
+        "skill_id": s.skill_id,
+        "skill_name": s.skill.name if s.skill else None,
+        "is_public": s.is_public,
+        "created_at": s.created_at.isoformat(),
+        "updated_at": s.updated_at.isoformat(),
+    }
+
+
+def mcp_search_courses(
+    db: Session,
+    query: Optional[str] = None,
+    skill_id: Optional[int] = None,
+    limit: int = 10,
+) -> dict:
+    """公開済みコースおよびトラック一覧を検索"""
+    safe_limit = max(1, min(limit, 50))
+    q = (
+        db.query(models.Course)
+        .options(
+            joinedload(models.Course.skill),
+            joinedload(models.Course.quiz),
+            selectinload(models.Course.lessons),
+            selectinload(models.Course.track_associations).joinedload(models.LearningTrackCourse.track),
+        )
+        .filter(models.Course.is_published == True, models.Course.is_archived == False)
+    )
+    if skill_id:
+        q = q.filter(models.Course.skill_id == skill_id)
+    if query and query.strip():
+        s = f"%{query.strip()}%"
+        q = q.filter(
+            or_(
+                models.Course.title.ilike(s),
+                models.Course.description.ilike(s),
+            )
+        )
+    courses = q.order_by(models.Course.sort_order.asc(), models.Course.id.desc()).limit(safe_limit).all()
+    tracks = (
+        db.query(models.LearningTrack)
+        .filter(models.LearningTrack.is_published == True)
+        .order_by(models.LearningTrack.sort_order.asc())
+        .all()
+    )
+    return {
+        "tracks": [{"id": t.id, "title": t.title, "description": t.description} for t in tracks],
+        "courses": [
+            {
+                "id": c.id,
+                "title": c.title,
+                "description": c.description,
+                "skill_id": c.skill_id,
+                "skill_name": c.skill.name if c.skill else None,
+                "difficulty_level": c.difficulty_level,
+                "estimated_minutes": c.estimated_minutes,
+                "lessons_count": len(c.lessons),
+                "has_quiz": c.quiz is not None,
+                "track_id": c.track_associations[0].track.id if c.track_associations and c.track_associations[0].track else None,
+                "track_title": c.track_associations[0].track.title if c.track_associations and c.track_associations[0].track else None,
+                "is_published": True,
+            }
+            for c in courses
+        ],
+    }
+
+
+def mcp_get_course_detail(db: Session, user: models.User, course_id: int) -> dict:
+    """公開済みコースまたは本人の下書きコースの詳細を取得"""
+    c = (
+        db.query(models.Course)
+        .options(
+            joinedload(models.Course.skill),
+            joinedload(models.Course.quiz).selectinload(models.CourseQuiz.questions).selectinload(models.QuizQuestion.choices),
+            selectinload(models.Course.lessons),
+            selectinload(models.Course.track_associations).joinedload(models.LearningTrackCourse.track),
+        )
+        .filter(models.Course.id == course_id, models.Course.is_archived == False)
+        .first()
+    )
+    if not c:
+        raise HTTPException(status_code=404, detail="コースが見つかりません。")
+    if not c.is_published and c.author_id != user.id:
+        raise HTTPException(status_code=403, detail="他者の下書きコースは MCP 経由では閲覧できません。")
+
+    quiz_info = None
+    if c.quiz:
+        quiz_info = {
+            "id": c.quiz.id,
+            "title": c.quiz.title,
+            "passing_percentage": c.quiz.passing_percentage,
+            "questions_count": len(c.quiz.questions),
+        }
+        # 本人の下書きコースのみ設問詳細を返却（公開コースの正解漏洩を防止）
+        if not c.is_published and c.author_id == user.id:
+            quiz_info["questions"] = [
+                {
+                    "id": q.id,
+                    "question_text": q.question_text,
+                    "explanation": q.explanation,
+                    "sort_order": q.sort_order,
+                    "choices": [
+                        {"id": ch.id, "choice_text": ch.choice_text, "is_correct": ch.is_correct}
+                        for ch in q.choices
+                    ],
+                }
+                for q in c.quiz.questions
+            ]
+
+    return {
+        "id": c.id,
+        "title": c.title,
+        "description": c.description,
+        "skill_id": c.skill_id,
+        "skill_name": c.skill.name if c.skill else None,
+        "difficulty_level": c.difficulty_level,
+        "estimated_minutes": c.estimated_minutes,
+        "is_published": c.is_published,
+        "author_id": c.author_id,
+        "lessons": [
+            {
+                "id": l.id,
+                "title": l.title,
+                "sort_order": l.sort_order,
+                "content_type": l.content_type,
+                "content_body": l.content_body,
+                "media_url": l.media_url,
+            }
+            for l in sorted(c.lessons, key=lambda x: (x.sort_order, x.id))
+        ],
+        "quiz": quiz_info,
+    }
+
+
+def mcp_list_my_drafts(db: Session, user: models.User) -> dict:
+    """呼び出し元本人が作成した未公開下書き一覧のみを返却"""
+    articles = (
+        db.query(models.Article)
+        .filter(models.Article.author_id == user.id, models.Article.is_published == False)
+        .order_by(models.Article.updated_at.desc())
+        .all()
+    )
+    snippets = (
+        db.query(models.CodeSnippet)
+        .filter(models.CodeSnippet.author_id == user.id, models.CodeSnippet.is_public == False)
+        .order_by(models.CodeSnippet.updated_at.desc())
+        .all()
+    )
+    courses = (
+        db.query(models.Course)
+        .options(selectinload(models.Course.lessons), joinedload(models.Course.quiz))
+        .filter(
+            models.Course.author_id == user.id,
+            models.Course.is_published == False,
+            models.Course.is_archived == False,
+        )
+        .order_by(models.Course.id.desc())
+        .all()
+    )
+    return {
+        "user": {"id": user.id, "name": user.name, "role": user.role, "is_mentor": bool(user.is_mentor)},
+        "articles": [
+            {
+                "id": a.id,
+                "title": a.title,
+                "skill_id": a.skill_id,
+                "tags": parse_tags_str(a.tags),
+                "is_published": False,
+                "updated_at": a.updated_at.isoformat(),
+            }
+            for a in articles
+        ],
+        "snippets": [
+            {
+                "id": s.id,
+                "title": s.title,
+                "filename": s.filename,
+                "language": s.language,
+                "skill_id": s.skill_id,
+                "is_public": False,
+                "updated_at": s.updated_at.isoformat(),
+            }
+            for s in snippets
+        ],
+        "courses": [
+            {
+                "id": c.id,
+                "title": c.title,
+                "skill_id": c.skill_id,
+                "difficulty_level": c.difficulty_level,
+                "lessons_count": len(c.lessons),
+                "has_quiz": c.quiz is not None,
+                "is_published": False,
+            }
+            for c in courses
+        ],
+    }
+
+
+def mcp_create_article_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    data: schemas.McpArticleDraftCreate,
+) -> dict:
+    """技術記事を下書き（is_published=False 強制）で新規作成"""
+    article = models.Article(
+        title=data.title.strip(),
+        content=data.content,
+        author_id=user.id,
+        skill_id=data.skill_id if data.skill_id and data.skill_id > 0 else None,
+        is_published=False,  # 絶対ルール：ハードコードで下書き強制
+        tags=serialize_tags_list(data.tags),
+    )
+    db.add(article)
+    db.flush()
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_CREATE_ARTICLE_DRAFT",
+            target_entity="article",
+            target_id=article.id,
+            details=f"MCP created draft article '{article.title}' (token={token.token_prefix})",
+        )
+    )
+    db.commit()
+    db.refresh(article)
+    return {
+        "id": article.id,
+        "title": article.title,
+        "is_published": False,
+        "status": "draft",
+        "review_path": f"/knowledge/articles/{article.id}",
+        "message": "技術記事を下書き（非公開）として保存しました。公開はWeb画面で承認者による確認後に実施してください。",
+    }
+
+
+def mcp_update_article_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    article_id: int,
+    data: schemas.McpArticleDraftUpdate,
+) -> dict:
+    """本人の下書き記事のみ更新（公開済み・他者記事は admin でも MCP では 403 拒否）"""
+    article = db.query(models.Article).filter(models.Article.id == article_id).first()
+    if not article:
+        raise HTTPException(status_code=404, detail="記事が見つかりません。")
+    if article.author_id != user.id:
+        raise HTTPException(status_code=403, detail="他者の記事は MCP 経由では更新できません。")
+    if article.is_published:
+        raise HTTPException(status_code=403, detail="公開済みの記事は MCP 経由では更新できません。Web画面から編集してください。")
+
+    if data.title is not None:
+        article.title = data.title.strip()
+    if data.content is not None:
+        article.content = data.content
+    if data.skill_id is not None:
+        article.skill_id = data.skill_id if data.skill_id > 0 else None
+    if data.tags is not None:
+        article.tags = serialize_tags_list(data.tags)
+    article.is_published = False  # 二重ロック
+    article.updated_at = datetime.utcnow()
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_UPDATE_ARTICLE_DRAFT",
+            target_entity="article",
+            target_id=article.id,
+            details=f"MCP updated draft article '{article.title}' (token={token.token_prefix})",
+        )
+    )
+    db.commit()
+    db.refresh(article)
+    return {
+        "id": article.id,
+        "title": article.title,
+        "is_published": False,
+        "status": "draft",
+        "review_path": f"/knowledge/articles/{article.id}",
+        "message": "下書き記事を更新しました（非公開のまま維持されています）。",
+    }
+
+
+def mcp_create_snippet_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    data: schemas.McpSnippetDraftCreate,
+) -> dict:
+    """コードスニペットを非公開（is_public=False 強制）で新規作成"""
+    snippet = models.CodeSnippet(
+        title=data.title.strip(),
+        description=data.description,
+        filename=data.filename.strip(),
+        language=data.language.strip().lower(),
+        code_content=data.code_content,
+        author_id=user.id,
+        skill_id=data.skill_id if data.skill_id and data.skill_id > 0 else None,
+        is_public=False,  # 絶対ルール：ハードコードで非公開強制
+    )
+    db.add(snippet)
+    db.flush()
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_CREATE_SNIPPET_DRAFT",
+            target_entity="code_snippet",
+            target_id=snippet.id,
+            details=f"MCP created private snippet '{snippet.title}' (token={token.token_prefix})",
+        )
+    )
+    db.commit()
+    db.refresh(snippet)
+    return {
+        "id": snippet.id,
+        "title": snippet.title,
+        "filename": snippet.filename,
+        "language": snippet.language,
+        "is_public": False,
+        "status": "private_draft",
+        "review_path": "/admin/reviews",
+        "message": "コードスニペットを非公開（下書き）として保存しました。公開はWeb画面で承認者による確認後に実施してください。",
+    }
+
+
+def mcp_update_snippet_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    snippet_id: int,
+    data: schemas.McpSnippetDraftUpdate,
+) -> dict:
+    """本人の非公開スニペットのみ更新（公開済み・他者スニペットは admin でも MCP では 403 拒否）"""
+    snippet = db.query(models.CodeSnippet).filter(models.CodeSnippet.id == snippet_id).first()
+    if not snippet:
+        raise HTTPException(status_code=404, detail="スニペットが見つかりません。")
+    if snippet.author_id != user.id:
+        raise HTTPException(status_code=403, detail="他者のスニペットは MCP 経由では更新できません。")
+    if snippet.is_public:
+        raise HTTPException(status_code=403, detail="公開済みのスニペットは MCP 経由では更新できません。Web画面から編集してください。")
+
+    if data.title is not None:
+        snippet.title = data.title.strip()
+    if data.description is not None:
+        snippet.description = data.description
+    if data.filename is not None:
+        snippet.filename = data.filename.strip()
+    if data.language is not None:
+        snippet.language = data.language.strip().lower()
+    if data.code_content is not None:
+        snippet.code_content = data.code_content
+    if data.skill_id is not None:
+        snippet.skill_id = data.skill_id if data.skill_id > 0 else None
+    snippet.is_public = False  # 二重ロック
+    snippet.updated_at = datetime.utcnow()
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_UPDATE_SNIPPET_DRAFT",
+            target_entity="code_snippet",
+            target_id=snippet.id,
+            details=f"MCP updated private snippet '{snippet.title}' (token={token.token_prefix})",
+        )
+    )
+    db.commit()
+    db.refresh(snippet)
+    return {
+        "id": snippet.id,
+        "title": snippet.title,
+        "is_public": False,
+        "status": "private_draft",
+        "message": "非公開スニペットを更新しました（非公開のまま維持されています）。",
+    }
+
+
+def mcp_create_course_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    data: schemas.McpCourseDraftCreate,
+) -> dict:
+    """学習コースを下書き（is_published=False 強制）で新規作成（既存CMS権限: creator/manager/admin/is_mentor）"""
+    check_cms_permission(user)
+
+    course = models.Course(
+        title=data.title.strip(),
+        description=data.description,
+        skill_id=data.skill_id if data.skill_id and data.skill_id > 0 else None,
+        difficulty_level=data.difficulty_level or "intermediate",
+        estimated_minutes=max(5, int(data.estimated_minutes or 30)),
+        sort_order=0,
+        is_published=False,  # 絶対ルール：ハードコードで下書き強制
+        is_archived=False,
+        author_id=user.id,
+    )
+    db.add(course)
+    db.flush()
+
+    if data.track_id:
+        track = db.query(models.LearningTrack).filter(models.LearningTrack.id == data.track_id).first()
+        if not track:
+            raise HTTPException(status_code=404, detail="指定されたラーニングトラックが見つかりません。")
+        max_order = (
+            db.query(models.LearningTrackCourse)
+            .filter(models.LearningTrackCourse.track_id == track.id)
+            .count()
+        )
+        db.add(
+            models.LearningTrackCourse(
+                track_id=track.id,
+                course_id=course.id,
+                sort_order=max_order + 1,
+            )
+        )
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_CREATE_COURSE_DRAFT",
+            target_entity="course",
+            target_id=course.id,
+            details=f"MCP created draft course '{course.title}' (token={token.token_prefix})",
+        )
+    )
+    db.commit()
+    db.refresh(course)
+    return {
+        "id": course.id,
+        "title": course.title,
+        "is_published": False,
+        "status": "draft",
+        "review_path": f"/admin/courses/{course.id}/edit",
+        "message": "学習コースを下書き（非公開）として作成しました。単元やクイズを追加後、Web画面で承認・公開してください。",
+    }
+
+
+def _assert_own_draft_course_for_mcp(db: Session, user: models.User, course_id: int) -> models.Course:
+    check_cms_permission(user)
+    course = db.query(models.Course).filter(models.Course.id == course_id).first()
+    if not course:
+        raise HTTPException(status_code=404, detail="コースが見つかりません。")
+    if course.author_id != user.id:
+        raise HTTPException(status_code=403, detail="他者のコースは MCP 経由では編集できません。")
+    if course.is_published or course.is_archived:
+        raise HTTPException(status_code=403, detail="公開済みまたはアーカイブ済みのコースは MCP 経由では編集できません。")
+    return course
+
+
+def mcp_add_lesson_to_course_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    course_id: int,
+    data: schemas.McpLessonDraftCreate,
+) -> dict:
+    """本人の下書きコースへ単元を追加（公開済み・他者コースは 403 拒否）"""
+    course = _assert_own_draft_course_for_mcp(db, user, course_id)
+
+    sort_order = data.sort_order
+    if sort_order is None:
+        existing_cnt = db.query(models.Lesson).filter(models.Lesson.course_id == course.id).count()
+        sort_order = existing_cnt + 1
+
+    lesson = models.Lesson(
+        course_id=course.id,
+        title=data.title.strip(),
+        sort_order=sort_order,
+        content_type=data.content_type or "markdown",
+        content_body=data.content_body,
+        media_url=data.media_url,
+        is_published=True,  # 単元自体はコース公開時に表示される構成（コース自体が is_published=False で保護）
+    )
+    db.add(lesson)
+    db.flush()
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_ADD_LESSON_DRAFT",
+            target_entity="lesson",
+            target_id=lesson.id,
+            details=f"MCP added lesson '{lesson.title}' to draft course {course.id} (token={token.token_prefix})",
+        )
+    )
+    db.commit()
+    db.refresh(lesson)
+    return {
+        "id": lesson.id,
+        "course_id": course.id,
+        "title": lesson.title,
+        "sort_order": lesson.sort_order,
+        "course_is_published": False,
+        "message": "下書きコースに単元を追加しました。",
+    }
+
+
+def mcp_upsert_quiz_for_course_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    course_id: int,
+    data: schemas.McpQuizDraftUpsert,
+) -> dict:
+    """本人の下書きコースへ修了クイズを設定・更新（公開済み・他者コースは 403 拒否）"""
+    course = _assert_own_draft_course_for_mcp(db, user, course_id)
+
+    if not data.questions:
+        raise HTTPException(status_code=400, detail="クイズには1問以上の設問を指定してください。")
+    for idx, q in enumerate(data.questions, start=1):
+        if len(q.choices) < 2:
+            raise HTTPException(status_code=400, detail=f"設問{idx}には2つ以上の選択肢を指定してください。")
+        if not any(ch.is_correct for ch in q.choices):
+            raise HTTPException(status_code=400, detail=f"設問{idx}には1つ以上の正解選択肢を指定してください。")
+
+    quiz = db.query(models.CourseQuiz).filter(models.CourseQuiz.course_id == course.id).first()
+    if quiz:
+        quiz.title = data.title.strip()
+        quiz.passing_percentage = max(1, min(100, int(data.passing_percentage)))
+        # 既存設問を置換
+        for old_q in list(quiz.questions):
+            db.delete(old_q)
+        db.flush()
+    else:
+        quiz = models.CourseQuiz(
+            course_id=course.id,
+            title=data.title.strip(),
+            passing_percentage=max(1, min(100, int(data.passing_percentage))),
+        )
+        db.add(quiz)
+        db.flush()
+
+    for q_idx, q_in in enumerate(data.questions, start=1):
+        q_row = models.QuizQuestion(
+            quiz_id=quiz.id,
+            question_text=q_in.question_text,
+            explanation=q_in.explanation,
+            sort_order=q_in.sort_order if q_in.sort_order else q_idx,
+        )
+        db.add(q_row)
+        db.flush()
+        for c_idx, ch_in in enumerate(q_in.choices, start=1):
+            db.add(
+                models.QuizChoice(
+                    question_id=q_row.id,
+                    choice_text=ch_in.choice_text,
+                    is_correct=bool(ch_in.is_correct),
+                    sort_order=ch_in.sort_order if ch_in.sort_order else c_idx,
+                )
+            )
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_UPSERT_QUIZ_DRAFT",
+            target_entity="course_quiz",
+            target_id=course.id,
+            details=f"MCP upserted quiz '{quiz.title}' ({len(data.questions)} questions) for draft course {course.id} (token={token.token_prefix})",
+        )
+    )
+    db.commit()
+    return {
+        "quiz_id": quiz.id,
+        "course_id": course.id,
+        "title": quiz.title,
+        "passing_percentage": quiz.passing_percentage,
+        "questions_count": len(data.questions),
+        "course_is_published": False,
+        "message": "下書きコースに修了クイズを設定しました。",
+    }
+
+
+
 
 
 

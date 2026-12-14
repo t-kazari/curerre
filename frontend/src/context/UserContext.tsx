@@ -4,21 +4,22 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { fetchUsers, fetchMeApi, loginApi, SupervisorSimple, AuthUser } from "@/lib/api";
 
 interface UserContextType {
-  currentUser: SupervisorSimple | null;
+  currentUser: AuthUser | null;
   allUsers: SupervisorSimple[];
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => void;
-  setCurrentUser: (user: SupervisorSimple) => void;
+  setCurrentUser: (user: AuthUser | null) => void;
+  refreshCurrentUser: () => Promise<AuthUser | null>;
   refreshUsers: () => Promise<void>;
 }
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
-  const [currentUser, setCurrentUser] = useState<SupervisorSimple | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [allUsers, setAllUsers] = useState<SupervisorSimple[]>([]);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -35,30 +36,32 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // 現在の認証ユーザーを再取得（オンボーディング完了/スキップ後など）
+  const refreshCurrentUser = useCallback(async (): Promise<AuthUser | null> => {
+    const storedToken = typeof window !== "undefined" ? localStorage.getItem("currere_token") : null;
+    if (!storedToken) return null;
+    try {
+      const me = await fetchMeApi();
+      setCurrentUser(me);
+      return me;
+    } catch (e) {
+      console.error("Failed to refresh current user:", e);
+      return null;
+    }
+  }, []);
+
   // セッション復元処理
   const initSession = useCallback(async () => {
     setIsLoading(true);
     try {
-      const users = await loadUsers();
+      await loadUsers();
       const storedToken = typeof window !== "undefined" ? localStorage.getItem("currere_token") : null;
 
       if (storedToken) {
         setToken(storedToken);
         try {
           const me: AuthUser = await fetchMeApi();
-          const matched = users.find((u) => u.id === me.id);
-          if (matched) {
-            setCurrentUser(matched);
-          } else {
-            setCurrentUser({
-              id: me.id,
-              name: me.name,
-              email: me.email,
-              role: me.role,
-              department: me.department || undefined,
-              is_mentor: me.is_mentor,
-            });
-          }
+          setCurrentUser(me);
         } catch (err) {
           console.warn("Stored token is invalid or expired:", err);
           if (typeof window !== "undefined") {
@@ -68,7 +71,6 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           setCurrentUser(null);
         }
       } else {
-        // トークン未設定時
         setToken(null);
         setCurrentUser(null);
       }
@@ -81,30 +83,21 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     initSession();
   }, [initSession]);
 
-  // ログイン関数
-  const login = async (email: string, password: string) => {
+  // ログイン関数（初回オンボーディング判定のため AuthUser を返却）
+  const login = async (email: string, password: string): Promise<AuthUser> => {
     const res = await loginApi(email, password);
     const accessToken = res.access_token;
     if (typeof window !== "undefined") {
       localStorage.setItem("currere_token", accessToken);
     }
     setToken(accessToken);
+    setCurrentUser(res.user);
 
-    // ユーザー設定
-    const users = allUsers.length > 0 ? allUsers : await loadUsers();
-    const matched = users.find((u) => u.id === res.user.id);
-    if (matched) {
-      setCurrentUser(matched);
-    } else {
-      setCurrentUser({
-        id: res.user.id,
-        name: res.user.name,
-        email: res.user.email,
-        role: res.user.role,
-        department: res.user.department || undefined,
-        is_mentor: res.user.is_mentor,
-      });
+    if (allUsers.length === 0) {
+      void loadUsers();
     }
+
+    return res.user;
   };
 
   // ログアウト関数
@@ -127,6 +120,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         login,
         logout,
         setCurrentUser,
+        refreshCurrentUser,
         refreshUsers: async () => {
           await loadUsers();
         },

@@ -164,9 +164,12 @@ class UserPublicProfile(BaseModel):
     target_career_notes: Optional[str] = None
     is_mentor: bool
     teams_id: Optional[str] = None
+    onboarding_status: str = "not_started"
+    onboarding_completed_at: Optional[datetime] = None
     certifications: List[UserCertificationResponse] = []
     skills: List[UserSkillSummary] = []
     has_full_access: bool = False
+    can_view_career_sheet: bool = False
     supervisors: List[SupervisorSimpleResponse] = []
     subordinates: List[SupervisorSimpleResponse] = []
     received_gratitudes: List[MentorGratitudeResponse] = []
@@ -738,6 +741,11 @@ class AuthUserResponse(BaseModel):
     role: str
     department: Optional[str] = None
     is_mentor: bool = False
+    onboarding_status: str = "not_started"
+    onboarding_completed_at: Optional[datetime] = None
+    login_count: int = 0
+    target_job_type_id: Optional[int] = None
+    should_show_onboarding: bool = False
 
     class Config:
         from_attributes = True
@@ -746,6 +754,111 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: AuthUserResponse
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class PasswordChangeResponse(BaseModel):
+    message: str
+    success: bool = True
+
+
+# ==========================================
+# Phase 12: オンボーディング ＆ ネクストアクション Schemas
+# ==========================================
+
+class OnboardingSkillCheckItem(BaseModel):
+    skill_id: int
+    checked_item_ids: List[int] = []
+
+
+class OnboardingCertificationItem(BaseModel):
+    certification_id: int
+    acquired_date: Optional[date] = None
+
+
+class OnboardingUpdateRequest(BaseModel):
+    action: str  # "save_progress" | "complete" | "skip"
+    target_job_type_id: Optional[int] = None
+    target_career_notes: Optional[str] = None
+    is_mentor: Optional[bool] = None
+    teams_id: Optional[str] = None
+    skills: Optional[List[OnboardingSkillCheckItem]] = None
+    certifications: Optional[List[OnboardingCertificationItem]] = None
+
+
+class NextActionOnboardingSummary(BaseModel):
+    status: str = "not_started"  # "not_started" | "skipped" | "completed"
+    has_target_job_type: bool = False
+    checked_skills_count: int = 0
+
+
+class NextActionCourseBrief(BaseModel):
+    id: int
+    title: str
+    skill_id: Optional[int] = None
+    skill_name: Optional[str] = None
+    difficulty_level: str
+    estimated_minutes: int
+    user_status: str = "not_started"  # "not_started" | "in_progress" | "completed"
+
+
+class NextActionInProgressCourse(BaseModel):
+    course_id: int
+    title: str
+    skill_id: Optional[int] = None
+    skill_name: Optional[str] = None
+    difficulty_level: str
+    estimated_minutes: int
+    completed_lessons_count: int
+    total_lessons_count: int
+    progress_percentage: int
+    next_lesson_id: Optional[int] = None
+    next_lesson_title: Optional[str] = None
+
+
+class NextActionEventItem(BaseModel):
+    id: int
+    title: str
+    event_type: str
+    start_time: datetime
+    end_time: datetime
+    location_type: str
+    skill_id: Optional[int] = None
+    skill_name: Optional[str] = None
+    is_participating: bool = False
+    participant_count: int = 0
+    capacity: Optional[int] = None
+
+
+class NextActionSkillGap(BaseModel):
+    skill_id: int
+    skill_name: str
+    current_level: int
+    target_level: int
+    gap: int
+    related_courses: List[NextActionCourseBrief] = []
+
+
+class NextActionRoleSummary(BaseModel):
+    role: str
+    subordinates_count: int = 0
+    incomplete_onboarding_subordinates_count: int = 0
+    draft_courses_count: int = 0
+    pending_drafts_count: int = 0
+
+
+class NextActionsResponse(BaseModel):
+    onboarding: NextActionOnboardingSummary
+    in_progress_courses: List[NextActionInProgressCourse] = []
+    recommended_courses: List[NextActionCourseBrief] = []
+    upcoming_events: List[NextActionEventItem] = []
+    skill_gaps: List[NextActionSkillGap] = []
+    skill_course_map: Dict[int, List[NextActionCourseBrief]] = {}
+    role_summary: NextActionRoleSummary
 
 
 # ==========================================
@@ -1033,6 +1146,231 @@ class StudyEventCompleteResponse(BaseModel):
 class StudyGroupDetailResponse(StudyGroupSummaryResponse):
     members: List[StudyGroupMemberResponse] = []
     events: List[StudyEventResponse] = []
+
+
+# ==========================================
+# Phase 13: 業務経歴書（現場アサイン提出用）Schemas
+# ==========================================
+
+class CareerSkillInput(BaseModel):
+    skill_id: Optional[int] = None
+    skill_name: str
+    category_name: Optional[str] = None
+    experience_years: float = 0.0
+    note: Optional[str] = None
+    is_visible: bool = True
+    sort_order: int = 0
+
+
+class CareerSkillResponse(CareerSkillInput):
+    id: int
+    currere_level: Optional[int] = None
+
+
+class CurrereLinkedSkillCandidate(BaseModel):
+    skill_id: int
+    skill_name: str
+    category_name: str
+    level: int
+    total_point: int
+
+
+class ProjectHistoryInput(BaseModel):
+    sort_order: int = 0
+    start_ym: str  # YYYY-MM
+    end_ym: Optional[str] = None  # YYYY-MM or None (=現在)
+    industry: Optional[str] = None
+    project_title: Optional[str] = None
+    project_summary: str
+    environment: Optional[str] = None
+    languages_tools: Optional[str] = None
+    role_name: Optional[str] = None
+    team_size: Optional[str] = None
+    phases: List[str] = []
+
+
+class ProjectHistoryResponse(ProjectHistoryInput):
+    id: int
+    duration_months: int = 0
+    duration_label: str = ""
+
+
+class CareerProfileInput(BaseModel):
+    company_name: Optional[str] = None
+    full_name: Optional[str] = None
+    full_name_kana: Optional[str] = None
+    initial: Optional[str] = None
+    employee_code: Optional[str] = None
+    gender: Optional[str] = None
+    birth_date: Optional[date] = None
+    address_prefecture: Optional[str] = None
+    address_detail: Optional[str] = None
+    nearest_station: Optional[str] = None
+    education: Optional[str] = None
+    career_start_ym: Optional[str] = None  # YYYY-MM
+    self_pr: Optional[str] = None
+
+
+class CareerProfileResponse(CareerProfileInput):
+    age: Optional[int] = None
+    total_experience_months: Optional[int] = None
+    total_experience_label: Optional[str] = None
+    updated_at: Optional[datetime] = None
+
+
+class CareerSheetUpdateRequest(BaseModel):
+    profile: CareerProfileInput
+    career_skills: List[CareerSkillInput] = []
+    projects: List[ProjectHistoryInput] = []
+
+
+class CareerSheetResponse(BaseModel):
+    user_id: int
+    user_name: str
+    user_email: str
+    department: Optional[str] = None
+    role: str
+    user_department: Optional[str] = None
+    user_role: str
+    target_job_type_name: Optional[str] = None
+    age: Optional[int] = None
+    total_experience_months: Optional[int] = None
+    can_view: bool = True
+    can_edit: bool = False
+    profile: CareerProfileResponse
+    career_skills: List[CareerSkillResponse] = []
+    currere_skills: List[CurrereLinkedSkillCandidate] = []
+    certifications: List[UserCertificationResponse] = []
+    projects: List[ProjectHistoryResponse] = []
+
+
+# ==========================================
+# Phase 14: AIエージェント連携 (MCP / PAT) ＆ 承認レビュー Schemas
+# ==========================================
+
+class McpTokenCreateRequest(BaseModel):
+    name: str
+    expires_in_days: int = 90  # 1〜365日（無期限なし）
+
+
+class McpTokenSummary(BaseModel):
+    id: int
+    name: str
+    token_prefix: str
+    expires_at: Optional[datetime] = None
+    last_used_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+    is_active: bool = True
+    created_at: datetime
+
+
+class McpTokenListResponse(BaseModel):
+    mcp_endpoint_url: str
+    max_active_tokens: int = 5
+    tokens: List[McpTokenSummary] = []
+
+
+class McpTokenCreateResponse(BaseModel):
+    token: McpTokenSummary
+    plain_token: str
+    mcp_endpoint_url: str
+
+
+class McpTokenRevokeResponse(BaseModel):
+    message: str
+    id: int
+    revoked_at: datetime
+
+
+class AdminDraftCounts(BaseModel):
+    articles: int = 0
+    snippets: int = 0
+    courses: int = 0
+    total: int = 0
+
+
+class AdminDraftsResponse(BaseModel):
+    articles: List[ArticleSummaryResponse] = []
+    snippets: List[CodeSnippetResponse] = []
+    courses: List[CourseAdminSummary] = []
+    counts: AdminDraftCounts
+    total_count: int = 0
+
+
+class PublishStateRequest(BaseModel):
+    is_published: Optional[bool] = None
+    is_public: Optional[bool] = None
+
+
+class ArticlePublishResponse(BaseModel):
+    id: int
+    title: str
+    is_published: bool
+    message: str
+
+
+class SnippetPublishResponse(BaseModel):
+    id: int
+    title: str
+    is_public: bool
+    message: str
+
+
+# --- MCP ツール用 下書き専用リクエストスキーマ（is_published / is_public 引数を構造的に完全除外） ---
+
+class McpArticleDraftCreate(BaseModel):
+    title: str
+    content: str
+    skill_id: Optional[int] = None
+    tags: Optional[List[str]] = []
+
+
+class McpArticleDraftUpdate(BaseModel):
+    title: Optional[str] = None
+    content: Optional[str] = None
+    skill_id: Optional[int] = None
+    tags: Optional[List[str]] = None
+
+
+class McpSnippetDraftCreate(BaseModel):
+    title: str
+    filename: str
+    language: str
+    code_content: str
+    description: Optional[str] = None
+    skill_id: Optional[int] = None
+
+
+class McpSnippetDraftUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    filename: Optional[str] = None
+    language: Optional[str] = None
+    code_content: Optional[str] = None
+    skill_id: Optional[int] = None
+
+
+class McpCourseDraftCreate(BaseModel):
+    title: str
+    description: Optional[str] = None
+    skill_id: Optional[int] = None
+    difficulty_level: str = "intermediate"
+    estimated_minutes: int = 30
+    track_id: Optional[int] = None
+
+
+class McpLessonDraftCreate(BaseModel):
+    title: str
+    content_body: str
+    content_type: str = "markdown"
+    media_url: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class McpQuizDraftUpsert(BaseModel):
+    title: str
+    passing_percentage: int = 80
+    questions: List[QuizQuestionAdmin] = []
 
 
 

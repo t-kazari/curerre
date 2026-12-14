@@ -1,75 +1,132 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
 import { LearningTrack, fetchLearningTracks } from "@/lib/api";
-import { BookOpen, Award, CheckCircle2, Clock, Play, Code, Cloud, Layers, Sparkles, ArrowRight } from "lucide-react";
+import {
+  BookOpen,
+  Award,
+  CheckCircle2,
+  Clock,
+  Play,
+  Code,
+  Cloud,
+  Layers,
+  Sparkles,
+  ArrowRight,
+  Filter,
+  X,
+} from "lucide-react";
 
-export default function CoursesPage() {
+function CoursesPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { currentUser } = useCurrentUser();
+
+  const skillIdParam = searchParams.get("skill_id");
+  const skillId = skillIdParam && !Number.isNaN(Number(skillIdParam)) ? Number(skillIdParam) : undefined;
+
   const [tracks, setTracks] = useState<LearningTrack[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadTracks = async () => {
+  const loadTracks = useCallback(async () => {
     if (!currentUser) return;
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchLearningTracks(currentUser.id);
+      const data = await fetchLearningTracks(currentUser.id, skillId);
       setTracks(data);
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error("Failed to fetch tracks", e);
-      setError(e.message || "コース情報の取得に失敗しました");
+      const message = e instanceof Error ? e.message : "コース情報の取得に失敗しました";
+      setError(message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUser, skillId]);
 
   useEffect(() => {
     loadTracks();
-  }, [currentUser?.id]);
+  }, [loadTracks]);
+
+  const handleClearSkillFilter = () => {
+    router.push("/courses");
+  };
+
+  // 絞り込み中のスキル名をコース情報から解決
+  const activeSkillName =
+    skillId !== undefined
+      ? tracks
+          .flatMap((t) => t.courses)
+          .find((c) => c.skill_id === skillId)?.skill_name || `スキル #${skillId}`
+      : null;
 
   const getDifficultyBadge = (diff: string) => {
     switch (diff) {
       case "beginner":
-        return <span className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold px-2 py-0.5 rounded">初級</span>;
+        return (
+          <span className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold px-2 py-0.5 rounded">
+            初級
+          </span>
+        );
       case "advanced":
-        return <span className="bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-xs font-bold px-2 py-0.5 rounded">上級</span>;
+        return (
+          <span className="bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-xs font-bold px-2 py-0.5 rounded">
+            上級
+          </span>
+        );
       default:
-        return <span className="bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-xs font-bold px-2 py-0.5 rounded">中級</span>;
+        return (
+          <span className="bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-xs font-bold px-2 py-0.5 rounded">
+            中級
+          </span>
+        );
     }
   };
 
   const getTierBadge = (tier: string) => {
     switch (tier) {
       case "gold":
-        return <span className="bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700/60 text-xs font-bold px-1.5 py-0.5 rounded">Gold Badge</span>;
+        return (
+          <span className="bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700/60 text-xs font-bold px-1.5 py-0.5 rounded">
+            Gold Badge
+          </span>
+        );
       case "silver":
-        return <span className="bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-1.5 py-0.5 rounded">Silver Badge</span>;
+        return (
+          <span className="bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold px-1.5 py-0.5 rounded">
+            Silver Badge
+          </span>
+        );
       default:
-        return <span className="bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border border-orange-200 dark:border-orange-800/60 text-xs font-bold px-1.5 py-0.5 rounded">Bronze Badge</span>;
+        return (
+          <span className="bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border border-orange-200 dark:border-orange-800/60 text-xs font-bold px-1.5 py-0.5 rounded">
+            Bronze Badge
+          </span>
+        );
     }
   };
 
   const getTrackIcon = (iconName: string) => {
     switch (iconName) {
       case "cloud":
-        return <Cloud className="w-6 h-6 text-sky-600" />;
+        return <Cloud className="w-6 h-6 text-sky-600 dark:text-sky-400" />;
       case "server":
-        return <Layers className="w-6 h-6 text-indigo-600" />;
+        return <Layers className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />;
       case "sparkles":
         return <Sparkles className="w-6 h-6 text-amber-500" />;
       default:
-        return <Code className="w-6 h-6 text-blue-600" />;
+        return <Code className="w-6 h-6 text-blue-600 dark:text-blue-400" />;
     }
   };
 
   return (
     <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 pb-16 transition-colors">
       {/* ヒーローヘッダー */}
-      <div className="bg-white dark:bg-[#0e131f] border-b border-slate-200/80 dark:border-slate-800 py-10 px-4 sm:px-6 lg:px-8 transition-colors">
+      <div className="bg-white dark:bg-[#0e131f] border-b border-slate-200/80 dark:border-slate-800 py-10 px-4 sm:px-6 lg:px-8 transition-colors rounded-2xl">
         <div className="max-w-7xl mx-auto">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             <div>
@@ -95,17 +152,17 @@ export default function CoursesPage() {
                 <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">公開トラック数</div>
                 <div className="text-2xl font-black text-slate-900 dark:text-slate-100">{tracks.length}</div>
               </div>
-              <div className="w-px h-10 bg-blue-200/60" />
+              <div className="w-px h-10 bg-indigo-200/60 dark:bg-slate-700" />
               <div>
-                <div className="text-xs text-slate-500 font-medium">全コース数</div>
-                <div className="text-2xl font-black text-blue-700">
+                <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">全コース数</div>
+                <div className="text-2xl font-black text-blue-700 dark:text-blue-400">
                   {tracks.reduce((acc, t) => acc + t.total_courses_count, 0)}
                 </div>
               </div>
-              <div className="w-px h-10 bg-blue-200/60" />
+              <div className="w-px h-10 bg-indigo-200/60 dark:bg-slate-700" />
               <div>
-                <div className="text-xs text-slate-500 font-medium">修了コース</div>
-                <div className="text-2xl font-black text-green-600">
+                <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">修了コース</div>
+                <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
                   {tracks.reduce((acc, t) => acc + t.completed_courses_count, 0)}
                 </div>
               </div>
@@ -114,20 +171,44 @@ export default function CoursesPage() {
         </div>
       </div>
 
+      {/* スキルフィルタ適用中バナー */}
+      {skillId !== undefined && (
+        <div className="max-w-7xl mx-auto mt-6">
+          <div className="bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-indigo-800 dark:text-indigo-200">
+              <Filter className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <span>
+                スキル「{activeSkillName}」に関連する学習コースで絞り込み中
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleClearSkillFilter}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>フィルタを解除してすべて表示</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* メインコンテンツ */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 space-y-12">
+      <div className="max-w-7xl mx-auto mt-8 space-y-10">
         {loading ? (
           <div className="p-16 text-center">
             <div className="animate-spin w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full mx-auto mb-4" />
-            <p className="text-sm text-slate-500">コース情報を読み込み中...</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">コース情報を読み込み中...</p>
           </div>
         ) : error ? (
           <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-red-200 dark:border-red-900 shadow-sm max-w-lg mx-auto">
-            <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
+            <div className="w-12 h-12 bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 rounded-full flex items-center justify-center mx-auto mb-4">
               <BookOpen className="w-6 h-6" />
             </div>
-            <h3 className="text-base font-bold text-slate-800 dark:text-slate-200 mb-1">コース情報の読み込みに失敗しました</h3>
-            <p className="text-xs text-slate-500 mb-4">{error}</p>
+            <h3 className="text-base font-bold text-slate-800 dark:text-slate-200 mb-1">
+              コース情報の読み込みに失敗しました
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">{error}</p>
             <button
               onClick={() => loadTracks()}
               className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition cursor-pointer"
@@ -136,13 +217,30 @@ export default function CoursesPage() {
             </button>
           </div>
         ) : tracks.length === 0 ? (
-          <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
-            <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-            <p className="text-base font-semibold text-slate-700">受講可能なコースがまだありません</p>
+          <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 space-y-3">
+            <BookOpen className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto" />
+            <p className="text-base font-semibold text-slate-700 dark:text-slate-200">
+              {skillId !== undefined
+                ? "このスキルに紐づく公開コースはまだありません"
+                : "受講可能なコースがまだありません"}
+            </p>
+            {skillId !== undefined && (
+              <button
+                type="button"
+                onClick={handleClearSkillFilter}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+              >
+                <span>すべての学習コースを見る</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         ) : (
           tracks.map((track) => (
-            <div key={track.id} className="bg-white dark:bg-[#121824] shadow-xs border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden">
+            <div
+              key={track.id}
+              className="bg-white dark:bg-[#121824] shadow-xs border border-slate-200/80 dark:border-slate-800 rounded-2xl overflow-hidden"
+            >
               {/* トラックヘッダー */}
               <div className="p-6 sm:p-7 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-[#161d2d]/70 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
                 <div className="flex items-start gap-4">
@@ -150,7 +248,7 @@ export default function CoursesPage() {
                     {getTrackIcon(track.icon_name)}
                   </div>
                   <div>
-                    <div className="flex items-center gap-2 mb-1">
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
                       <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
                         大コース (Track {track.sort_order})
                       </span>
@@ -195,16 +293,16 @@ export default function CoursesPage() {
                       key={course.id}
                       className={`rounded-2xl border transition-all duration-200 flex flex-col justify-between overflow-hidden group hover:shadow-md ${
                         isCompleted
-                          ? "border-green-200 bg-green-50/20"
+                          ? "border-green-200 dark:border-emerald-800/70 bg-green-50/20 dark:bg-emerald-950/15"
                           : isInProgress
-                          ? "border-blue-200 bg-blue-50/10 shadow-xs"
+                          ? "border-blue-200 dark:border-blue-800/70 bg-blue-50/10 dark:bg-blue-950/15 shadow-xs"
                           : "border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/40 hover:border-slate-300 dark:hover:border-slate-700"
                       }`}
                     >
                       {/* カード上部 */}
                       <div className="p-5">
                         <div className="flex items-center justify-between gap-2 mb-3">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             {getDifficultyBadge(course.difficulty_level)}
                             {course.skill_name && (
                               <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold px-2 py-0.5 rounded">
@@ -310,5 +408,20 @@ export default function CoursesPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function CoursesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-16 text-center">
+          <div className="animate-spin w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full mx-auto mb-4" />
+          <p className="text-sm text-slate-500 dark:text-slate-400">コース情報を読み込み中...</p>
+        </div>
+      }
+    >
+      <CoursesPageContent />
+    </Suspense>
   );
 }

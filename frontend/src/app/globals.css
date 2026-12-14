@@ -209,3 +209,36 @@ select option {
   border-right: 1px solid #1f293d;
 }
 
+/* ==========================================================
+   業務経歴書 印刷・PDFプレビュー補助 (@media print)
+   ========================================================== */
+@media print {
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .career-print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .career-print-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
+

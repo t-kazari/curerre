@@ -98,9 +98,12 @@ export interface UserPublicProfile {
   target_career_notes?: string | null;
   is_mentor: boolean;
   teams_id?: string | null;
+  onboarding_status?: OnboardingStatus;
+  onboarding_completed_at?: string | null;
   certifications: UserCertification[];
   skills: UserSkillSummary[];
   has_full_access: boolean;
+  can_view_career_sheet?: boolean;
   supervisors: SupervisorSimple[];
   subordinates: SupervisorSimple[];
   received_gratitudes: MentorGratitude[];
@@ -445,9 +448,12 @@ export interface LearningTrack {
   progress_percentage: number;
 }
 
-export async function fetchLearningTracks(viewerId?: number): Promise<LearningTrack[]> {
-  const url = viewerId ? `/api/tracks?viewer_id=${viewerId}` : `/api/tracks`;
-  return request<LearningTrack[]>(url);
+export async function fetchLearningTracks(viewerId?: number, skillId?: number): Promise<LearningTrack[]> {
+  const params = new URLSearchParams();
+  if (viewerId) params.set("viewer_id", String(viewerId));
+  if (skillId) params.set("skill_id", String(skillId));
+  const q = params.toString();
+  return request<LearningTrack[]>(q ? `/api/tracks?${q}` : `/api/tracks`);
 }
 
 export async function fetchCourseDetail(courseId: number, viewerId?: number): Promise<CourseDetail> {
@@ -1068,8 +1074,10 @@ export async function fetchAnalyticsDashboard(viewerId: number): Promise<Analyti
 }
 
 // ==========================================
-// Phase 6: 認証（Auth / Login / Me）
+// Phase 6: 認証（Auth / Login / Me / Password）
 // ==========================================
+
+export type OnboardingStatus = "not_started" | "skipped" | "completed";
 
 export interface AuthUser {
   id: number;
@@ -1078,6 +1086,11 @@ export interface AuthUser {
   role: string;
   department?: string | null;
   is_mentor: boolean;
+  onboarding_status?: OnboardingStatus;
+  onboarding_completed_at?: string | null;
+  login_count?: number;
+  target_job_type_id?: number | null;
+  should_show_onboarding?: boolean;
 }
 
 export interface TokenResponse {
@@ -1095,6 +1108,132 @@ export async function loginApi(email: string, password: string): Promise<TokenRe
 
 export async function fetchMeApi(): Promise<AuthUser> {
   return request<AuthUser>("/api/auth/me");
+}
+
+export async function changePasswordApi(
+  currentPassword: string,
+  newPassword: string,
+  viewerId?: number
+): Promise<{ message: string; success: boolean }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string; success: boolean }>(`/api/auth/change-password${query}`, {
+    method: "POST",
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+}
+
+// ==========================================
+// Phase 12: オンボーディング & ネクストアクション API
+// ==========================================
+
+export interface OnboardingSkillInput {
+  skill_id: number;
+  checked_item_ids: number[];
+}
+
+export interface OnboardingCertificationInput {
+  certification_id: number;
+  acquired_date?: string | null;
+}
+
+export interface OnboardingSubmitPayload {
+  action: "save_progress" | "complete" | "skip";
+  target_job_type_id?: number | null;
+  target_career_notes?: string | null;
+  is_mentor?: boolean;
+  teams_id?: string | null;
+  skills?: OnboardingSkillInput[];
+  certifications?: OnboardingCertificationInput[];
+}
+
+export async function submitOnboardingApi(
+  payload: OnboardingSubmitPayload,
+  viewerId?: number
+): Promise<AuthUser> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<AuthUser>(`/api/users/me/onboarding${query}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface CourseBrief {
+  id: number;
+  title: string;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  difficulty_level: string;
+  estimated_minutes: number;
+  user_status: "not_started" | "in_progress" | "completed";
+}
+
+export interface NextActionOnboardingInfo {
+  status: OnboardingStatus;
+  has_target_job_type: boolean;
+  checked_skills_count: number;
+}
+
+export interface NextActionInProgressCourse {
+  course_id: number;
+  title: string;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  difficulty_level: string;
+  estimated_minutes: number;
+  progress_percentage: number;
+  completed_lessons_count: number;
+  total_lessons_count: number;
+  next_lesson_id?: number | null;
+  next_lesson_title?: string | null;
+}
+
+export interface NextActionUpcomingEvent {
+  id: number;
+  title: string;
+  event_type: string;
+  start_time: string;
+  end_time: string;
+  location_type: string;
+  skill_id?: number | null;
+  skill_name?: string | null;
+  is_participating: boolean;
+  participant_count: number;
+  capacity?: number | null;
+}
+
+export interface NextActionSkillGap {
+  skill_id: number;
+  skill_name: string;
+  current_level: number;
+  target_level: number;
+  gap: number;
+  related_courses: CourseBrief[];
+}
+
+export interface NextActionRoleSummary {
+  role: string;
+  subordinates_count: number;
+  incomplete_onboarding_subordinates_count: number;
+  draft_courses_count: number;
+  pending_drafts_count?: number;
+}
+
+export interface NextActionsResponse {
+  onboarding: NextActionOnboardingInfo;
+  in_progress_courses: NextActionInProgressCourse[];
+  recommended_courses: CourseBrief[];
+  upcoming_events: NextActionUpcomingEvent[];
+  skill_gaps: NextActionSkillGap[];
+  skill_course_map: Record<string, CourseBrief[]>;
+  role_summary: NextActionRoleSummary;
+}
+
+export async function fetchNextActionsApi(viewerId?: number): Promise<NextActionsResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<NextActionsResponse>(`/api/users/me/next-actions${query}`);
 }
 
 // ==========================================
@@ -1765,6 +1904,327 @@ export async function completeStudyEvent(
     method: "POST",
   });
 }
+
+// ==========================================
+// Phase 13: 業務経歴書（キャリア＆ナレッジハブ -Currere-）API
+// ==========================================
+
+export interface CareerProfileData {
+  company_name?: string | null;
+  full_name?: string | null;
+  full_name_kana?: string | null;
+  initial?: string | null;
+  employee_code?: string | null;
+  gender?: string | null;
+  birth_date?: string | null;
+  address_prefecture?: string | null;
+  address_detail?: string | null;
+  nearest_station?: string | null;
+  education?: string | null;
+  career_start_ym?: string | null;
+  self_pr?: string | null;
+  updated_at?: string | null;
+}
+
+export interface CareerSkillItem {
+  id?: number;
+  skill_id?: number | null;
+  skill_name: string;
+  category_name?: string | null;
+  experience_years: number;
+  note?: string | null;
+  is_visible: boolean;
+  sort_order: number;
+  currere_level?: number | null;
+}
+
+export interface CareerProjectItem {
+  id?: number;
+  sort_order: number;
+  start_ym: string;
+  end_ym?: string | null;
+  industry?: string | null;
+  project_title?: string | null;
+  project_summary: string;
+  environment?: string | null;
+  languages_tools?: string | null;
+  role_name?: string | null;
+  team_size?: string | null;
+  phases: string[];
+  duration_months?: number | null;
+}
+
+export interface CareerCurrereSkillCandidate {
+  skill_id: number;
+  skill_name: string;
+  category_name: string;
+  level: number;
+  total_point?: number | null;
+}
+
+export interface CareerSheetResponse {
+  user_id: number;
+  user_name: string;
+  user_email: string;
+  department?: string | null;
+  role: string;
+  profile: CareerProfileData;
+  career_skills: CareerSkillItem[];
+  currere_skills: CareerCurrereSkillCandidate[];
+  certifications: UserCertification[];
+  projects: CareerProjectItem[];
+  age?: number | null;
+  total_experience_months?: number | null;
+  can_view: boolean;
+  can_edit: boolean;
+}
+
+export interface CareerSheetUpdatePayload {
+  profile: Omit<CareerProfileData, "updated_at">;
+  career_skills: Array<{
+    skill_id?: number | null;
+    skill_name: string;
+    category_name?: string | null;
+    experience_years: number;
+    note?: string | null;
+    is_visible: boolean;
+    sort_order: number;
+  }>;
+  projects: Array<{
+    sort_order: number;
+    start_ym: string;
+    end_ym?: string | null;
+    industry?: string | null;
+    project_title?: string | null;
+    project_summary: string;
+    environment?: string | null;
+    languages_tools?: string | null;
+    role_name?: string | null;
+    team_size?: string | null;
+    phases: string[];
+  }>;
+}
+
+export async function fetchCareerSheetApi(
+  userId: number,
+  viewerId?: number
+): Promise<CareerSheetResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<CareerSheetResponse>(`/api/users/${userId}/career-sheet${query}`);
+}
+
+export async function saveCareerSheetApi(
+  userId: number,
+  payload: CareerSheetUpdatePayload,
+  viewerId?: number
+): Promise<CareerSheetResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<CareerSheetResponse>(`/api/users/${userId}/career-sheet${query}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Content-Disposition ヘッダーから RFC 5987 (filename*=UTF-8''...) または filename="..." を抽出する
+ */
+function parseFilenameFromDisposition(
+  disposition: string | null,
+  fallbackFilename: string
+): string {
+  if (!disposition) return fallbackFilename;
+
+  const utf8Match = /filename\*\s*=\s*UTF-8''([^;\n]+)/i.exec(disposition);
+  if (utf8Match && utf8Match[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      // フォールバックへ
+    }
+  }
+
+  const asciiMatch = /filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\n]+)/i.exec(disposition);
+  if (asciiMatch) {
+    const raw = (asciiMatch[1] || asciiMatch[2] || "").trim();
+    if (raw) return raw;
+  }
+
+  return fallbackFilename;
+}
+
+/**
+ * Bearer JWT 認証付きでバイナリファイルを取得し、ブラウザダウンロードを実行する
+ */
+export async function downloadFile(
+  path: string,
+  fallbackFilename: string
+): Promise<void> {
+  const authHeaders: Record<string, string> = {};
+  if (typeof window !== "undefined") {
+    const token = localStorage.getItem("currere_token");
+    if (token) {
+      authHeaders["Authorization"] = `Bearer ${token}`;
+    }
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "GET",
+    headers: authHeaders,
+  });
+
+  if (!res.ok) {
+    let detail = "ファイルのダウンロードに失敗しました";
+    try {
+      const err = await res.json();
+      if (err.detail) detail = err.detail;
+    } catch {
+      detail = res.statusText || detail;
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  const blob = await res.blob();
+  const filename = parseFilenameFromDisposition(
+    res.headers.get("Content-Disposition"),
+    fallbackFilename
+  );
+
+  const objectUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export async function exportCareerSheetApi(
+  userId: number,
+  format: "xlsx" | "pdf",
+  masked: boolean,
+  viewerId?: number
+): Promise<void> {
+  const params = new URLSearchParams({
+    format,
+    masked: masked ? "true" : "false",
+  });
+  if (viewerId) params.set("viewer_id", String(viewerId));
+  const fallback = `career_sheet_${userId}.${format}`;
+  await downloadFile(`/api/users/${userId}/career-sheet/export?${params.toString()}`, fallback);
+}
+
+// ==========================================
+// Phase 14: リモート FastMCP PAT 管理 & 承認者下書きレビュー API
+// ==========================================
+
+export interface McpTokenSummary {
+  id: number;
+  name: string;
+  token_prefix: string;
+  expires_at?: string | null;
+  last_used_at?: string | null;
+  revoked_at?: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface McpTokenListResponse {
+  mcp_endpoint_url: string;
+  max_active_tokens?: number;
+  tokens: McpTokenSummary[];
+}
+
+export interface McpTokenCreateResponse {
+  token: McpTokenSummary;
+  plain_token: string;
+}
+
+export async function fetchMcpTokensApi(viewerId?: number): Promise<McpTokenListResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<McpTokenListResponse>(`/api/mcp/tokens${query}`);
+}
+
+export async function createMcpTokenApi(
+  name: string,
+  expiresInDays = 90,
+  viewerId?: number
+): Promise<McpTokenCreateResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<McpTokenCreateResponse>(`/api/mcp/tokens${query}`, {
+    method: "POST",
+    body: JSON.stringify({
+      name,
+      expires_in_days: expiresInDays,
+    }),
+  });
+}
+
+export async function revokeMcpTokenApi(
+  tokenId: number,
+  viewerId?: number
+): Promise<{ message: string; id: number; revoked_at: string }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string; id: number; revoked_at: string }>(
+    `/api/mcp/tokens/${tokenId}${query}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
+export interface AdminDraftsCounts {
+  articles: number;
+  snippets: number;
+  courses: number;
+  total: number;
+}
+
+export interface AdminDraftsResponse {
+  articles: ArticleSummary[];
+  snippets: CodeSnippet[];
+  courses: CourseAdminSummary[];
+  counts: AdminDraftsCounts;
+  total_count: number;
+}
+
+export async function fetchAdminDraftsApi(viewerId?: number): Promise<AdminDraftsResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<AdminDraftsResponse>(`/api/admin/drafts${query}`);
+}
+
+export async function publishArticleApi(
+  articleId: number,
+  isPublished = true,
+  viewerId?: number
+): Promise<{ message: string; id: number; is_published: boolean }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string; id: number; is_published: boolean }>(
+    `/api/articles/${articleId}/publish${query}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ is_published: isPublished }),
+    }
+  );
+}
+
+export async function publishSnippetApi(
+  snippetId: number,
+  isPublic = true,
+  viewerId?: number
+): Promise<{ message: string; id: number; is_public: boolean }> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<{ message: string; id: number; is_public: boolean }>(
+    `/api/snippets/${snippetId}/publish${query}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ is_public: isPublic }),
+    }
+  );
+}
+
+
+
 
 
 

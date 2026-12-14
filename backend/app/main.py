@@ -1,72 +1,195 @@
 import csv
 import io
+import mimetypes
 import os
 import uuid
+from datetime import datetime
 from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, Query, Response, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session, joinedload
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
-# Cloud Run 等のコンテナ環境で /tmp/skill_platform.db が無ければ同梱された DB から安全に複製
-for src_candidate in ["/app/skill_platform.db", "./skill_platform.db"]:
-    if os.path.exists(src_candidate) and not os.path.exists("/tmp/skill_platform.db"):
-        import shutil
-        try:
-            shutil.copyfile(src_candidate, "/tmp/skill_platform.db")
-        except Exception:
-            pass
-        break
-
-from .database import engine, Base, get_db
-from . import models, schemas, crud, auth
-from .seed import seed_database
-
-def run_migrations():
-    """既存テーブルへのセーフティなALTER TABLE自動マイグレーション"""
-    with engine.connect() as conn:
-        for stmt in [
-            "ALTER TABLE app_user ADD COLUMN hashed_password VARCHAR(255)",
-            "ALTER TABLE app_user ADD COLUMN is_mentor BOOLEAN DEFAULT 0",
-            "ALTER TABLE app_user ADD COLUMN teams_id VARCHAR(100)",
-            "ALTER TABLE app_user ADD COLUMN target_job_type_id INTEGER",
-            "ALTER TABLE app_user ADD COLUMN target_career_notes TEXT",
-            "ALTER TABLE article ADD COLUMN tags VARCHAR(255) DEFAULT ''",
-            "ALTER TABLE study_event ADD COLUMN status VARCHAR(20) DEFAULT 'upcoming'",
-            "ALTER TABLE study_event ADD COLUMN completed_at DATETIME",
-        ]:
+# SQLite 利用時のみ、Cloud Run 等で /tmp/skill_platform.db が無ければ同梱 DB から安全に複製
+_raw_db_url = os.environ.get("DATABASE_URL", "").strip()
+if not _raw_db_url or _raw_db_url.startswith("sqlite"):
+    for src_candidate in ["/app/skill_platform.db", "./skill_platform.db"]:
+        if os.path.exists(src_candidate) and not os.path.exists("/tmp/skill_platform.db"):
+            import shutil
             try:
-                conn.execute(text(stmt))
-                conn.commit()
+                shutil.copyfile(src_candidate, "/tmp/skill_platform.db")
             except Exception:
                 pass
+            break
 
-        # 既存ユーザーで hashed_password が未設定の場合は初期パスワード password123 を設定
+from .database import engine, Base, get_db
+from . import models, schemas, crud, auth, career_export
+from .seed import seed_database
+
+
+def run_schema_migrations(target_engine=None):
+    """SQLite / PostgreSQL 16 両対応の冪等なカラム自動マイグレーション＆既存データ保護バックフィル"""
+    eng = target_engine or engine
+    is_pg = eng.dialect.name == "postgresql"
+    dt_type = "TIMESTAMP" if is_pg else "DATETIME"
+    bool_false = "FALSE" if is_pg else "0"
+
+    inspector = inspect(eng)
+    existing_tables = set(inspector.get_table_names())
+
+    migrations = {
+        "app_user": [
+            ("hashed_password", "VARCHAR(255)"),
+            ("is_mentor", f"BOOLEAN DEFAULT {bool_false}"),
+            ("teams_id", "VARCHAR(120)"),
+            ("target_job_type_id", "INTEGER"),
+            ("target_career_notes", "TEXT"),
+            ("onboarding_status", "VARCHAR(30) NOT NULL DEFAULT 'not_started'"),
+            ("onboarding_completed_at", dt_type),
+            ("login_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_login_at", dt_type),
+        ],
+        "article": [
+            ("tags", "VARCHAR(255) DEFAULT ''"),
+        ],
+        "study_event": [
+            ("status", "VARCHAR(20) DEFAULT 'upcoming'"),
+            ("completed_at", dt_type),
+        ],
+    }
+
+    added_onboarding_status = False
+
+    with eng.begin() as conn:
+        for table_name, col_defs in migrations.items():
+            if table_name not in existing_tables:
+                continue
+            existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
+            for col_name, col_type in col_defs:
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
+                    if table_name == "app_user" and col_name == "onboarding_status":
+                        added_onboarding_status = True
+
+        # 本番・既存ユーザー保護の1回限りバックフィル（onboarding_status 列を新設したタイミングのみ）
+        if added_onboarding_status and "app_user" in existing_tables:
+            has_user_skill_item = "user_skill_item" in existing_tables
+            if has_user_skill_item:
+                conn.execute(
+                    text(
+                        """
+                        UPDATE app_user
+                        SET onboarding_status = 'completed',
+                            onboarding_completed_at = COALESCE(created_at, CURRENT_TIMESTAMP),
+                            login_count = CASE WHEN login_count < 1 THEN 1 ELSE login_count END
+                        WHERE target_job_type_id IS NOT NULL
+                           OR EXISTS (
+                               SELECT 1 FROM user_skill_item
+                               WHERE user_skill_item.user_id = app_user.id
+                           )
+                        """
+                    )
+                )
+            else:
+                conn.execute(
+                    text(
+                        """
+                        UPDATE app_user
+                        SET onboarding_status = 'completed',
+                            onboarding_completed_at = COALESCE(created_at, CURRENT_TIMESTAMP),
+                            login_count = CASE WHEN login_count < 1 THEN 1 ELSE login_count END
+                        WHERE target_job_type_id IS NOT NULL
+                        """
+                    )
+                )
+
+            # 目標職種もスキルも未設定の既存ユーザー（例: admin@example.com）は強制表示なし＋バナー表示の skipped 扱い
+            conn.execute(
+                text(
+                    """
+                    UPDATE app_user
+                    SET onboarding_status = 'skipped',
+                        login_count = CASE WHEN login_count < 1 THEN 1 ELSE login_count END
+                    WHERE onboarding_status = 'not_started'
+                    """
+                )
+            )
+
+
+def ensure_default_passwords():
+    """既存ユーザーで hashed_password が未設定の場合は初期パスワード password123 を設定"""
+    with engine.connect() as conn:
         try:
             import bcrypt
             default_hash = bcrypt.hashpw("password123".encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-            conn.execute(text("UPDATE app_user SET hashed_password = :h WHERE hashed_password IS NULL OR hashed_password = ''"), {"h": default_hash})
+            conn.execute(
+                text("UPDATE app_user SET hashed_password = :h WHERE hashed_password IS NULL OR hashed_password = ''"),
+                {"h": default_hash},
+            )
             conn.commit()
         except Exception:
-            pass
+            conn.rollback()
+
 
 # テーブル自動生成＆マイグレーション＆シード投入
-run_migrations()
+run_schema_migrations()
 Base.metadata.create_all(bind=engine)
-run_migrations()
+run_schema_migrations()
+ensure_default_passwords()
 seed_database()
 
-app = FastAPI(title="Currere（クレレ）- 社内スキル＆ラーニングプラットフォーム API", version="1.1.0")
+app = FastAPI(title="キャリア＆ナレッジハブ -Currere- API", version="1.1.0")
 
-# 静的ファイル配信（アップロード画像用：Cloud Run環境では書き込み可能な/tmpを使用）
+# アップロード画像保存設定（GCS バケット指定時は GCS、未指定時はローカルディレクトリを使用）
+GCS_BUCKET_NAME = os.environ.get("GCS_BUCKET_NAME", "").strip()
+GCS_UPLOAD_PREFIX = os.environ.get("GCS_UPLOAD_PREFIX", "uploads").strip("/")
+_gcs_client = None
+
+
+def _get_gcs_bucket():
+    """GCS_BUCKET_NAME 設定時のみ google-cloud-storage クライアントを初期化しバケットを返す"""
+    global _gcs_client
+    if not GCS_BUCKET_NAME:
+        return None
+    if _gcs_client is None:
+        from google.cloud import storage
+        _gcs_client = storage.Client()
+    return _gcs_client.bucket(GCS_BUCKET_NAME)
+
+
 if os.environ.get("K_SERVICE"):
     UPLOAD_DIR = "/tmp/uploads"
 else:
     UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+
+
+@app.get("/uploads/{filename}")
+def get_uploaded_image(filename: str):
+    """アップロード画像の配信（GCS 非公開バケットまたはローカルディレクトリから返却）"""
+    if not filename or os.path.basename(filename) != filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="不正なファイル名です")
+
+    bucket = _get_gcs_bucket()
+    if bucket is not None:
+        blob_name = f"{GCS_UPLOAD_PREFIX}/{filename}" if GCS_UPLOAD_PREFIX else filename
+        blob = bucket.blob(blob_name)
+        if not blob.exists():
+            raise HTTPException(status_code=404, detail="File not found")
+        data = blob.download_as_bytes()
+        content_type = blob.content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        return Response(
+            content=data,
+            media_type=content_type,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    file_path = os.path.join(UPLOAD_DIR, filename)
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(file_path)
 
 # CORS設定（Next.jsフロントエンドからのアクセスを許可）
 app.add_middleware(
@@ -75,6 +198,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 
@@ -86,6 +210,25 @@ def read_root():
 # ==========================================
 # Phase 6: 認証（Login / Me）エンドポイント
 # ==========================================
+
+def build_auth_user_response(
+    user: models.User,
+    should_show_onboarding: bool = False,
+) -> schemas.AuthUserResponse:
+    return schemas.AuthUserResponse(
+        id=user.id,
+        name=user.name,
+        email=user.email,
+        role=user.role,
+        department=user.department,
+        is_mentor=bool(user.is_mentor),
+        onboarding_status=user.onboarding_status or "not_started",
+        onboarding_completed_at=user.onboarding_completed_at,
+        login_count=user.login_count or 0,
+        target_job_type_id=user.target_job_type_id,
+        should_show_onboarding=should_show_onboarding,
+    )
+
 
 @app.post("/api/auth/login", response_model=schemas.TokenResponse)
 def login(login_req: schemas.LoginRequest, db: Session = Depends(get_db)):
@@ -105,32 +248,27 @@ def login(login_req: schemas.LoginRequest, db: Session = Depends(get_db)):
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    prev_login_count = user.login_count or 0
+    current_status = user.onboarding_status or "not_started"
+    should_show_onboarding = prev_login_count == 0 and current_status == "not_started"
+
+    user.login_count = prev_login_count + 1
+    user.last_login_at = datetime.utcnow()
+    db.commit()
+    db.refresh(user)
+
     access_token = auth.create_access_token(data={"sub": str(user.id)})
     return schemas.TokenResponse(
         access_token=access_token,
         token_type="bearer",
-        user=schemas.AuthUserResponse(
-            id=user.id,
-            name=user.name,
-            email=user.email,
-            role=user.role,
-            department=user.department,
-            is_mentor=user.is_mentor,
-        ),
+        user=build_auth_user_response(user, should_show_onboarding=should_show_onboarding),
     )
 
 
 @app.get("/api/auth/me", response_model=schemas.AuthUserResponse)
 def get_me(current_user: models.User = Depends(auth.get_current_user)):
     """現在ログイン中のユーザー情報取得"""
-    return schemas.AuthUserResponse(
-        id=current_user.id,
-        name=current_user.name,
-        email=current_user.email,
-        role=current_user.role,
-        department=current_user.department,
-        is_mentor=current_user.is_mentor,
-    )
+    return build_auth_user_response(current_user, should_show_onboarding=False)
 
 
 def resolve_viewer_user(
@@ -145,6 +283,66 @@ def resolve_viewer_user(
         if u:
             return u
     raise HTTPException(status_code=401, detail="認証情報またはviewer_idが必要です")
+
+
+@app.post("/api/auth/change-password", response_model=schemas.PasswordChangeResponse)
+def change_password(
+    req: schemas.PasswordChangeRequest,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    db: Session = Depends(get_db),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+):
+    """ログイン中ユーザーのパスワード変更"""
+    user = resolve_viewer_user(db, viewer_id, token_user)
+
+    if not auth.verify_password(req.current_password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="現在のパスワードが正しくありません")
+
+    if len(req.new_password) < 8:
+        raise HTTPException(status_code=400, detail="新しいパスワードは8文字以上で入力してください")
+
+    if req.new_password == req.current_password:
+        raise HTTPException(status_code=400, detail="新しいパスワードは現在のパスワードと異なるものを設定してください")
+
+    user.hashed_password = auth.get_password_hash(req.new_password)
+    crud.record_audit_log(
+        db,
+        operator_id=user.id,
+        action="CHANGE_PASSWORD",
+        target_entity="user",
+        target_id=user.id,
+        details="User changed password",
+    )
+    db.commit()
+    return schemas.PasswordChangeResponse(message="パスワードを変更しました", success=True)
+
+
+# ==========================================
+# Phase 12: オンボーディング ＆ ネクストアクション API
+# ==========================================
+
+@app.post("/api/users/me/onboarding", response_model=schemas.AuthUserResponse)
+def update_my_onboarding(
+    payload: schemas.OnboardingUpdateRequest,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    db: Session = Depends(get_db),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+):
+    """初回個人設定（オンボーディング）の途中保存・完了・スキップを一括処理"""
+    user = resolve_viewer_user(db, viewer_id, token_user)
+    updated_user = crud.save_user_onboarding(db, user=user, payload=payload)
+    return build_auth_user_response(updated_user, should_show_onboarding=False)
+
+
+@app.get("/api/users/me/next-actions", response_model=schemas.NextActionsResponse)
+def get_my_next_actions(
+    viewer_id: Optional[int] = Query(None, description="閲覧者のユーザーID"),
+    db: Session = Depends(get_db),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+):
+    """マイダッシュボード上部のネクストアクション＆スキル↔コース相互導線データを一括取得"""
+    user = resolve_viewer_user(db, viewer_id, token_user)
+    return crud.get_user_next_actions(db, user=user)
 
 
 # ==========================================
@@ -592,6 +790,11 @@ def search_talent(
         query = query.filter(models.User.is_mentor == True)
 
     users = query.all()
+    viewer_user = db.query(models.User).filter(models.User.id == viewer_id).first()
+    # N+1クエリ防止: 一般社員等の場合は逆方向BFSで配下全階層部下IDを1回で先読み
+    viewer_sub_ids = None
+    if viewer_user and viewer_user.role not in ("admin", "manager", "sales"):
+        viewer_sub_ids = crud.get_all_subordinate_ids(db, viewer_user.id)
 
     results = []
     for u in users:
@@ -617,7 +820,13 @@ def search_talent(
             if not has_cert:
                 continue
 
-        prof = crud.get_user_profile(db, target_user_id=u.id, viewer_user_id=viewer_id)
+        prof = crud.get_user_profile(
+            db,
+            target_user_id=u.id,
+            viewer_user_id=viewer_id,
+            viewer_user=viewer_user,
+            viewer_all_subordinate_ids=viewer_sub_ids,
+        )
         if prof:
             results.append(prof)
 
@@ -720,10 +929,11 @@ def unassign_supervisor(
 @app.get("/api/tracks", response_model=List[schemas.LearningTrackResponse])
 def get_tracks(
     viewer_id: Optional[int] = Query(None, description="受講進捗を取得するユーザーID"),
+    skill_id: Optional[int] = Query(None, description="スキルIDで関連コースを絞り込み"),
     db: Session = Depends(get_db),
 ):
     """大コース（ラーニングトラック）一覧を取得"""
-    return crud.get_learning_tracks(db, user_id=viewer_id)
+    return crud.get_learning_tracks(db, user_id=viewer_id, skill_id=skill_id)
 
 
 @app.get("/api/courses/{course_id}", response_model=schemas.CourseDetailResponse)
@@ -1922,10 +2132,15 @@ async def upload_image(
 
     # 安全なUUIDファイル名生成
     unique_filename = f"{uuid.uuid4().hex}{ext}"
-    destination_path = os.path.join(UPLOAD_DIR, unique_filename)
-
-    with open(destination_path, "wb") as f:
-        f.write(content)
+    bucket = _get_gcs_bucket()
+    if bucket is not None:
+        blob_name = f"{GCS_UPLOAD_PREFIX}/{unique_filename}" if GCS_UPLOAD_PREFIX else unique_filename
+        blob = bucket.blob(blob_name)
+        blob.upload_from_string(content, content_type=file.content_type or "application/octet-stream")
+    else:
+        destination_path = os.path.join(UPLOAD_DIR, unique_filename)
+        with open(destination_path, "wb") as f:
+            f.write(content)
 
     # 監査ログ記録
     if uploader_id:
@@ -1939,9 +2154,10 @@ async def upload_image(
         )
         db.commit()
 
-    # URL生成
+    # URL生成（Cloud Run 等リバースプロキシ配下では X-Forwarded-Proto を考慮して https 化）
     base_url = str(request.base_url).rstrip("/")
-    # フロントエンドから確実にアクセスできるように、localhostオリジンを考慮
+    if request.headers.get("x-forwarded-proto") == "https" and base_url.startswith("http://"):
+        base_url = "https://" + base_url[len("http://"):]
     full_url = f"{base_url}/uploads/{unique_filename}"
     relative_url = f"/uploads/{unique_filename}"
 
@@ -2089,6 +2305,359 @@ def complete_study_event(
     """勉強会イベントの開催完了・実績確定（登壇者+2pt/参加者+1pt、バッジ付与）"""
     viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
     return crud.complete_study_event(db, event_id=event_id, user=viewer)
+
+
+# ==========================================
+# Phase 13: 業務経歴書（現場アサイン提出用） API
+# ==========================================
+
+@app.get("/api/users/{user_id}/career-sheet", response_model=schemas.CareerSheetResponse)
+def get_user_career_sheet(
+    user_id: int,
+    viewer_id: Optional[int] = Query(None, description="閲覧者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """業務経歴書一式を取得（本人 / 全階層上長 / manager / admin / sales のみ許可）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    sheet = crud.get_career_sheet(db, target_user_id=user_id, viewer=viewer)
+    if viewer.id != user_id:
+        crud.record_audit_log(
+            db,
+            operator_id=viewer.id,
+            action="VIEW_CAREER_SHEET",
+            target_entity="career_sheet",
+            target_id=user_id,
+            details=f"Viewed career sheet of user {user_id} (viewer_role={viewer.role})",
+        )
+    return sheet
+
+
+@app.put("/api/users/{user_id}/career-sheet", response_model=schemas.CareerSheetResponse)
+def update_user_career_sheet(
+    user_id: int,
+    payload: schemas.CareerSheetUpdateRequest,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """業務経歴書（基本情報・自己PR・スキルセット・業務経歴明細）を一括保存（本人・admin のみ）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.save_career_sheet(db, target_user_id=user_id, viewer=viewer, payload=payload)
+
+
+@app.get("/api/users/{user_id}/career-sheet/export")
+def export_user_career_sheet(
+    user_id: int,
+    format: str = Query("xlsx", description="出力形式（xlsx または pdf）"),
+    masked: bool = Query(True, description="イニシャルマスキングON/OFF（true=客先提出用マスク）"),
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """業務経歴書を Excel (.xlsx) または PDF (.pdf) バイナリとしてエクスポート"""
+    fmt = (format or "xlsx").strip().lower()
+    if fmt not in ("xlsx", "pdf"):
+        raise HTTPException(status_code=400, detail="出力形式は xlsx または pdf を指定してください")
+
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    sheet = crud.get_career_sheet(db, target_user_id=user_id, viewer=viewer)
+
+    if fmt == "xlsx":
+        content = career_export.build_career_sheet_xlsx(sheet, masked=masked)
+        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    else:
+        content = career_export.build_career_sheet_pdf(sheet, masked=masked)
+        media_type = "application/pdf"
+
+    content_disposition = career_export.build_content_disposition(sheet, masked=masked, ext=fmt)
+
+    crud.record_audit_log(
+        db,
+        operator_id=viewer.id,
+        action="EXPORT_CAREER_SHEET",
+        target_entity="career_sheet",
+        target_id=user_id,
+        details=f"Exported career sheet of user {user_id} (format={fmt}, masked={masked}, viewer_role={viewer.role})",
+    )
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": content_disposition,
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+# ==========================================
+# Phase 14: AIエージェント連携 (MCP / PAT) ＆ 承認レビュー API
+# ==========================================
+
+def _get_mcp_public_url() -> str:
+    return os.environ.get("MCP_PUBLIC_URL", "").strip() or "http://127.0.0.1:8001/mcp"
+
+
+@app.get("/api/mcp/tokens", response_model=schemas.McpTokenListResponse)
+def list_my_mcp_tokens(
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """ログイン中ユーザーの MCP 個人APIトークン (PAT) 一覧と接続先URLを取得"""
+    user = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    tokens = crud.list_user_api_tokens(db, user=user)
+    return schemas.McpTokenListResponse(
+        mcp_endpoint_url=_get_mcp_public_url(),
+        max_active_tokens=crud.MAX_ACTIVE_API_TOKENS,
+        tokens=tokens,
+    )
+
+
+@app.post("/api/mcp/tokens", response_model=schemas.McpTokenCreateResponse)
+def create_my_mcp_token(
+    req: schemas.McpTokenCreateRequest,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """MCP 個人APIトークン (PAT) を新規発行（平文トークンはこのレスポンスで1回のみ返却）"""
+    user = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    summary, plain_token = crud.create_user_api_token(db, user=user, req=req)
+    return schemas.McpTokenCreateResponse(
+        token=summary,
+        plain_token=plain_token,
+        mcp_endpoint_url=_get_mcp_public_url(),
+    )
+
+
+@app.delete("/api/mcp/tokens/{token_id}", response_model=schemas.McpTokenRevokeResponse)
+def revoke_my_mcp_token(
+    token_id: int,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """MCP 個人APIトークン (PAT) を即時失効"""
+    user = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.revoke_user_api_token(db, user=user, token_id=token_id)
+
+
+@app.get("/api/admin/drafts", response_model=schemas.AdminDraftsResponse)
+def get_admin_drafts(
+    viewer_id: Optional[int] = Query(None, description="承認者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """承認者（manager / admin）向け統合レビュー用：全ユーザーの下書き記事・非公開スニペット・下書きコース一覧"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.get_admin_drafts(db, user=viewer)
+
+
+@app.patch("/api/articles/{article_id}/publish", response_model=schemas.ArticlePublishResponse)
+def publish_or_toggle_article_api(
+    article_id: int,
+    payload: Optional[schemas.PublishStateRequest] = None,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """技術記事の公開/非公開切替（承認者による本公開時は作成者へ通知送信）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    target_state = payload.is_published if payload is not None else None
+    return crud.publish_or_toggle_article(db, article_id=article_id, user=viewer, target_state=target_state)
+
+
+@app.patch("/api/snippets/{snippet_id}/publish", response_model=schemas.SnippetPublishResponse)
+def publish_or_toggle_snippet_api(
+    snippet_id: int,
+    payload: Optional[schemas.PublishStateRequest] = None,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """コードスニペットの公開/非公開切替（承認者による本公開時は作成者へ通知送信）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    target_state = None
+    if payload is not None:
+        target_state = payload.is_public if payload.is_public is not None else payload.is_published
+    return crud.publish_or_toggle_snippet(db, snippet_id=snippet_id, user=viewer, target_state=target_state)
+
+
+# --- MCP サーバ (`currere-mcp`) 専用バックエンドAPI（PAT認証必須・公開安全ガード二重ロック） ---
+
+@app.get("/api/mcp/tools/verify")
+def mcp_verify_pat(
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+):
+    """PAT 検証（currere-mcp ASGI 認証ミドルウェアから呼び出し）"""
+    user, token = pat_ctx
+    return {
+        "valid": True,
+        "user_id": user.id,
+        "name": user.name,
+        "role": user.role,
+        "is_mentor": bool(user.is_mentor),
+        "token_id": token.id,
+        "token_prefix": token.token_prefix,
+    }
+
+
+@app.get("/api/mcp/tools/skills")
+def mcp_tool_list_skills(
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    return crud.mcp_list_skills(db)
+
+
+@app.get("/api/mcp/tools/articles")
+def mcp_tool_search_articles(
+    query: Optional[str] = Query(None),
+    skill_id: Optional[int] = Query(None),
+    tag: Optional[str] = Query(None),
+    limit: int = Query(10, ge=1, le=50),
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    return crud.mcp_search_articles(db, query=query, skill_id=skill_id, tag=tag, limit=limit)
+
+
+@app.get("/api/mcp/tools/articles/{article_id}")
+def mcp_tool_get_article(
+    article_id: int,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, _ = pat_ctx
+    return crud.mcp_get_article(db, user=user, article_id=article_id)
+
+
+@app.get("/api/mcp/tools/snippets")
+def mcp_tool_search_snippets(
+    query: Optional[str] = Query(None),
+    skill_id: Optional[int] = Query(None),
+    language: Optional[str] = Query(None),
+    limit: int = Query(10, ge=1, le=50),
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    return crud.mcp_search_snippets(db, query=query, skill_id=skill_id, language=language, limit=limit)
+
+
+@app.get("/api/mcp/tools/snippets/{snippet_id}")
+def mcp_tool_get_snippet(
+    snippet_id: int,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, _ = pat_ctx
+    return crud.mcp_get_snippet(db, user=user, snippet_id=snippet_id)
+
+
+@app.get("/api/mcp/tools/courses")
+def mcp_tool_search_courses(
+    query: Optional[str] = Query(None),
+    skill_id: Optional[int] = Query(None),
+    limit: int = Query(10, ge=1, le=50),
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    return crud.mcp_search_courses(db, query=query, skill_id=skill_id, limit=limit)
+
+
+@app.get("/api/mcp/tools/courses/{course_id}")
+def mcp_tool_get_course_detail(
+    course_id: int,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, _ = pat_ctx
+    return crud.mcp_get_course_detail(db, user=user, course_id=course_id)
+
+
+@app.get("/api/mcp/tools/my-drafts")
+def mcp_tool_list_my_drafts(
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, _ = pat_ctx
+    return crud.mcp_list_my_drafts(db, user=user)
+
+
+@app.post("/api/mcp/tools/articles/draft")
+def mcp_tool_create_article_draft(
+    data: schemas.McpArticleDraftCreate,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return crud.mcp_create_article_draft(db, user=user, token=token, data=data)
+
+
+@app.put("/api/mcp/tools/articles/{article_id}/draft")
+def mcp_tool_update_article_draft(
+    article_id: int,
+    data: schemas.McpArticleDraftUpdate,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return crud.mcp_update_article_draft(db, user=user, token=token, article_id=article_id, data=data)
+
+
+@app.post("/api/mcp/tools/snippets/draft")
+def mcp_tool_create_snippet_draft(
+    data: schemas.McpSnippetDraftCreate,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return crud.mcp_create_snippet_draft(db, user=user, token=token, data=data)
+
+
+@app.put("/api/mcp/tools/snippets/{snippet_id}/draft")
+def mcp_tool_update_snippet_draft(
+    snippet_id: int,
+    data: schemas.McpSnippetDraftUpdate,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return crud.mcp_update_snippet_draft(db, user=user, token=token, snippet_id=snippet_id, data=data)
+
+
+@app.post("/api/mcp/tools/courses/draft")
+def mcp_tool_create_course_draft(
+    data: schemas.McpCourseDraftCreate,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return crud.mcp_create_course_draft(db, user=user, token=token, data=data)
+
+
+@app.post("/api/mcp/tools/courses/{course_id}/lessons/draft")
+def mcp_tool_add_lesson_to_course_draft(
+    course_id: int,
+    data: schemas.McpLessonDraftCreate,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return crud.mcp_add_lesson_to_course_draft(db, user=user, token=token, course_id=course_id, data=data)
+
+
+@app.put("/api/mcp/tools/courses/{course_id}/quiz/draft")
+def mcp_tool_upsert_quiz_for_course_draft(
+    course_id: int,
+    data: schemas.McpQuizDraftUpsert,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return crud.mcp_upsert_quiz_for_course_draft(db, user=user, token=token, course_id=course_id, data=data)
 
 
 

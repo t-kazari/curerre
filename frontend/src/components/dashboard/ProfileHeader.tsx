@@ -33,6 +33,16 @@ export default function ProfileHeader({ profile, onToggleMentor }: ProfileHeader
                   管理職
                 </span>
               )}
+              {profile.role === "creator" && (
+                <span className="text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-2.5 py-1 rounded-md font-semibold border border-emerald-200 dark:border-emerald-800">
+                  作成者
+                </span>
+              )}
+              {profile.role === "sales" && (
+                <span className="text-xs bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 px-2.5 py-1 rounded-md font-semibold border border-sky-200 dark:border-sky-800">
+                  営業担当
+                </span>
+              )}
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{profile.email}</p>
             {profile.teams_id && (

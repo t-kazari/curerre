@@ -60,7 +60,15 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
       setCourse(courseData);
 
       if (!isQuizMode && courseData.lessons.length > 0) {
-        const nextId = targetLessonId || currentLesson?.id || courseData.lessons[0].id;
+        let queryLessonId: number | undefined;
+        if (typeof window !== "undefined") {
+          const lessonParam = new URLSearchParams(window.location.search).get("lesson");
+          const parsed = lessonParam ? Number(lessonParam) : NaN;
+          if (!Number.isNaN(parsed) && courseData.lessons.some((l) => l.id === parsed)) {
+            queryLessonId = parsed;
+          }
+        }
+        const nextId = targetLessonId || currentLesson?.id || queryLessonId || courseData.lessons[0].id;
         const lessonData = await fetchLessonDetail(nextId, currentUser.id);
         setCurrentLesson(lessonData);
       }
