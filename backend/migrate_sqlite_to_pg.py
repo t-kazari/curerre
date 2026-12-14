@@ -15,7 +15,7 @@ import sys
 from datetime import date, datetime
 from sqlalchemy import Boolean, Date, DateTime, MetaData, create_engine, func, select, text
 
-# 外部キー制約の依存順に並べた全36テーブルリスト (models.py と完全一致)
+# 外部キー制約の依存順に並べた全44テーブルリスト (models.py と完全一致)
 TABLE_ORDER = [
     "job_type",
     "app_user",
@@ -57,6 +57,10 @@ TABLE_ORDER = [
     "user_career_skill",
     "user_project_history",
     "user_api_token",
+    "client_account",
+    "project",
+    "project_skill",
+    "project_assignment",
 ]
 
 

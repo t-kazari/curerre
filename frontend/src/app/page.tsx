@@ -10,6 +10,7 @@ import {
   fetchJobTypes,
   fetchCertifications,
   fetchNextActionsApi,
+  fetchMyProjectsApi,
   updateUserProfile,
   updateSkillChecks,
   addUserCertification,
@@ -19,6 +20,7 @@ import {
   JobType,
   Certification,
   NextActionsResponse,
+  MyProjectsResponse,
 } from "@/lib/api";
 import {
   calculateJobReadiness,
@@ -36,6 +38,7 @@ import SupervisorCard from "@/components/dashboard/SupervisorCard";
 import OnboardingBanner from "@/components/dashboard/OnboardingBanner";
 import NextActionCard from "@/components/dashboard/NextActionCard";
 import CareerSheetTab from "@/components/career/CareerSheetTab";
+import MyProjectsCard from "@/components/projects/MyProjectsCard";
 import {
   Layers,
   ShieldCheck,
@@ -84,6 +87,7 @@ function MyDashboardContent() {
   const [jobTypes, setJobTypes] = useState<JobType[]>([]);
   const [certifications, setCertifications] = useState<Certification[]>([]);
   const [nextActions, setNextActions] = useState<NextActionsResponse | null>(null);
+  const [myProjects, setMyProjects] = useState<MyProjectsResponse | null>(null);
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [showOnboardedToast, setShowOnboardedToast] = useState(false);
 
@@ -117,7 +121,7 @@ function MyDashboardContent() {
     if (!currentUser) return;
     setIsDataLoading(true);
     try {
-      const [profData, catsData, jobsData, certsData, nextActionsData] = await Promise.all([
+      const [profData, catsData, jobsData, certsData, nextActionsData, myProjectsData] = await Promise.all([
         fetchUserProfile(currentUser.id, currentUser.id),
         fetchSkillCategories(),
         fetchJobTypes(),
@@ -126,12 +130,17 @@ function MyDashboardContent() {
           console.warn("Failed to load next actions:", err);
           return null;
         }),
+        fetchMyProjectsApi(currentUser.id).catch((err) => {
+          console.warn("Failed to load my projects:", err);
+          return null;
+        }),
       ]);
       setProfile(profData);
       setCategories(catsData);
       setJobTypes(jobsData);
       setCertifications(certsData);
       setNextActions(nextActionsData);
+      setMyProjects(myProjectsData);
     } catch (e) {
       console.error("Failed to load dashboard data:", e);
     } finally {
@@ -487,6 +496,8 @@ function MyDashboardContent() {
             initialCareerNotes={profile.target_career_notes || ""}
             onSave={handleSaveCareer}
           />
+
+          <MyProjectsCard myProjects={myProjects} loading={isDataLoading} />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* レーダーチャートサマリ */}

@@ -15,6 +15,7 @@ import {
 } from "@/lib/api";
 import SkillRadarChart from "@/components/SkillRadarChart";
 import { useDebounce } from "@/hooks/useDebounce";
+import { AVAILABILITY_META } from "@/components/projects/projectConstants";
 import {
   Search,
   Filter,
@@ -29,6 +30,7 @@ import {
   Heart,
   CheckCircle2,
   FileText,
+  Briefcase,
 } from "lucide-react";
 
 function TalentSearchContent() {
@@ -54,6 +56,12 @@ function TalentSearchContent() {
   );
   const [isMentorOnly, setIsMentorOnly] = useState(searchParams.get("mentor") === "true");
   const [selectedDepartment, setSelectedDepartment] = useState(searchParams.get("dept") || "");
+  const [selectedAvailability, setSelectedAvailability] = useState(searchParams.get("avail") || "");
+
+  const isManagerRole =
+    currentUser?.role === "admin" ||
+    currentUser?.role === "manager" ||
+    currentUser?.role === "sales";
 
   // デバウンス適用（300ms）
   const debouncedKeyword = useDebounce(keyword, 300);
@@ -92,6 +100,7 @@ function TalentSearchContent() {
         certification_id: selectedCertId ? Number(selectedCertId) : undefined,
         is_mentor_only: isMentorOnly || undefined,
         department: selectedDepartment || undefined,
+        availability: isManagerRole && selectedAvailability ? selectedAvailability : undefined,
       });
       setTalents(data);
 
@@ -103,6 +112,7 @@ function TalentSearchContent() {
       if (selectedCertId) params.set("cert", selectedCertId.toString());
       if (isMentorOnly) params.set("mentor", "true");
       if (selectedDepartment) params.set("dept", selectedDepartment);
+      if (isManagerRole && selectedAvailability) params.set("avail", selectedAvailability);
       router.replace(`/talent?${params.toString()}`, { scroll: false });
     } catch (e) {
       console.error("Search failed:", e);
@@ -111,12 +121,14 @@ function TalentSearchContent() {
     }
   }, [
     currentUser,
+    isManagerRole,
     debouncedKeyword,
     selectedSkillId,
     selectedMinLevel,
     selectedCertId,
     isMentorOnly,
     selectedDepartment,
+    selectedAvailability,
     router,
   ]);
 
@@ -258,6 +270,22 @@ function TalentSearchContent() {
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
               <span>メンター受付中のみ表示</span>
             </label>
+
+            {isManagerRole && (
+              <select
+                value={selectedAvailability}
+                onChange={(e) => setSelectedAvailability(e.target.value)}
+                className="py-1.5 px-2.5 rounded-md border border-indigo-200 dark:border-indigo-800 text-xs font-semibold text-indigo-800 dark:text-indigo-200 bg-indigo-50/70 dark:bg-indigo-950/50"
+              >
+                <option value="">稼働状況: すべて</option>
+                <option value="available">アサイン可能（待機＋空き）</option>
+                <option value="bench">待機中 (0%)</option>
+                <option value="partial">空きあり (1〜99%)</option>
+                <option value="releasing_soon">60日以内リリース予定</option>
+                <option value="full">満稼働 (100%)</option>
+                <option value="overloaded">過負荷 (&gt;100%)</option>
+              </select>
+            )}
           </div>
 
           <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
@@ -305,6 +333,53 @@ function TalentSearchContent() {
                   <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-lg border border-slate-100 dark:border-slate-700/60 line-clamp-2 mb-3">
                     {user.target_career_notes}
                   </p>
+                )}
+
+                {/* 参画状況・稼働率サマリ（営業・管理職・管理者・本人のみ表示） */}
+                {user.assignment_summary && (
+                  <div className="mb-3 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        <Briefcase className="w-3 h-3 text-indigo-500" />
+                        稼働 {user.assignment_summary.total_allocation_pct}%
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.2 rounded-full border ${
+                            (AVAILABILITY_META[user.assignment_summary.availability_status] ||
+                              AVAILABILITY_META.bench).badgeClass
+                          }`}
+                        >
+                          {(AVAILABILITY_META[user.assignment_summary.availability_status] ||
+                            AVAILABILITY_META.bench).label}
+                        </span>
+                        {user.assignment_summary.is_releasing_soon && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+                            終了間近
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {user.assignment_summary.active_projects.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {user.assignment_summary.active_projects.slice(0, 2).map((ap) => (
+                          <span
+                            key={ap.assignment_id}
+                            className="text-[10px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 truncate max-w-full"
+                          >
+                            {ap.importance ? `[${ap.importance}] ` : ""}
+                            {ap.account_name ? `${ap.account_name} / ` : ""}
+                            {ap.project_name} ({ap.allocation_percentage}%)
+                          </span>
+                        ))}
+                        {user.assignment_summary.active_projects.length > 2 && (
+                          <span className="text-[10px] text-slate-400">
+                            +{user.assignment_summary.active_projects.length - 2}件
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {/* 主要スキルレベル */}

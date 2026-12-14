@@ -7,8 +7,12 @@ import {
   CareerProjectItem,
   CareerSheetResponse,
   CareerSkillItem,
+  ProjectAssignmentItem,
   exportCareerSheetApi,
   fetchCareerSheetApi,
+  fetchMyProjectsApi,
+  fetchProjectDashboardApi,
+  importAssignmentToCareerSheetApi,
   saveCareerSheetApi,
 } from "@/lib/api";
 import { useCurrentUser } from "@/context/UserContext";
@@ -28,6 +32,9 @@ import {
   Printer,
   ShieldAlert,
   Lock,
+  Briefcase,
+  Sparkles,
+  X,
 } from "lucide-react";
 
 interface CareerSheetTabProps {
@@ -61,6 +68,12 @@ export default function CareerSheetTab({
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<"xlsx" | "pdf" | null>(null);
+
+  // 参画プロジェクトからのワンクリック取り込みモーダル用ステート
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importCandidates, setImportCandidates] = useState<ProjectAssignmentItem[]>([]);
+  const [loadingImports, setLoadingImports] = useState(false);
+  const [importingAssignmentId, setImportingAssignmentId] = useState<number | null>(null);
 
   const isOwnSheet = currentUser?.id === targetUserId;
 
@@ -120,6 +133,58 @@ export default function CareerSheetTab({
   useEffect(() => {
     loadSheet();
   }, [loadSheet]);
+
+  const handleOpenImportModal = async () => {
+    if (!currentUser) return;
+    setImportModalOpen(true);
+    setLoadingImports(true);
+    try {
+      if (isOwnSheet) {
+        const res = await fetchMyProjectsApi(currentUser.id);
+        setImportCandidates([
+          ...res.active_assignments,
+          ...res.planned_assignments,
+          ...res.ended_assignments,
+        ]);
+      } else {
+        const dash = await fetchProjectDashboardApi(undefined, currentUser.id);
+        const list = dash.projects.flatMap((p) =>
+          p.assignments.filter((a) => a.user_id === targetUserId)
+        );
+        setImportCandidates(list);
+      }
+    } catch (err) {
+      console.error("Failed to load assignments for import:", err);
+      setImportCandidates([]);
+    } finally {
+      setLoadingImports(false);
+    }
+  };
+
+  const handleImportAssignment = async (assign: ProjectAssignmentItem) => {
+    if (!currentUser) return;
+    if (isDirty) {
+      const ok = confirm(
+        "未保存の編集内容があります。現在の変更を先に保存してから参画案件を取り込みますか？\n（キャンセルすると取り込みを中止します）"
+      );
+      if (!ok) return;
+      const saved = await handleSave();
+      if (!saved) return;
+    }
+    setImportingAssignmentId(assign.id);
+    setError(null);
+    try {
+      await importAssignmentToCareerSheetApi(targetUserId, assign.id, currentUser.id);
+      setImportModalOpen(false);
+      await loadSheet();
+      setSaveSuccess("参画案件を経歴書へ取り込みました（顧客実名は除外）");
+      setTimeout(() => setSaveSuccess(null), 4500);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "参画案件の取り込みに失敗しました。");
+    } finally {
+      setImportingAssignmentId(null);
+    }
+  };
 
   const handleSave = async (): Promise<boolean> => {
     if (!currentUser || !sheet?.can_edit) return false;
@@ -442,6 +507,17 @@ export default function CareerSheetTab({
             }}
           />
 
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() => void handleOpenImportModal()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold cursor-pointer transition-colors"
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>参画案件から履歴を取り込む（顧客実名は自動除外）</span>
+            </button>
+          </div>
+
           <ProjectHistoryEditor
             projects={projects}
             onChange={(next) => {
@@ -485,6 +561,86 @@ export default function CareerSheetTab({
           projects={projects}
           masked={masked}
         />
+      )}
+
+      {/* 参画プロジェクト取り込みモーダル */}
+      {importModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+          onClick={() => setImportModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-[#121824] rounded-2xl max-w-xl w-full max-h-[80vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Briefcase className="w-4 h-4 text-emerald-500" />
+                  <span>参画プロジェクトから業務経歴を取り込む</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  守秘義務対策のため顧客実名は転記せず、業種・案件名・期間・使用技術・役割・フェーズのみ安全に転記します。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3 text-xs">
+              {loadingImports ? (
+                <div className="py-10 text-center text-slate-400">参画履歴を読み込み中...</div>
+              ) : importCandidates.length === 0 ? (
+                <div className="py-10 text-center text-slate-500">
+                  取り込み可能な参画プロジェクトが見つかりませんでした。
+                </div>
+              ) : (
+                importCandidates.map((a) => (
+                  <div
+                    key={a.id}
+                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-white truncate">
+                        {a.project_name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {a.start_date} 〜 {a.end_date || "継続"} / {a.role_name || "担当"}
+                        {a.industry ? ` / ${a.industry}` : ""}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {[...a.skills.map((s) => s.skill_name), ...a.custom_technologies]
+                          .slice(0, 5)
+                          .map((t) => (
+                            <span
+                              key={t}
+                              className="text-[10px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                            >
+                              {t}
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleImportAssignment(a)}
+                      disabled={importingAssignmentId === a.id}
+                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{importingAssignmentId === a.id ? "転記中..." : "取り込む"}</span>
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

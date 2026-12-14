@@ -6,8 +6,8 @@
 ## 目次
 1. [システムアーキテクチャ概要](#1-システムアーキテクチャ概要)
 2. [技術スタック詳細](#2-技術スタック詳細)
-3. [データベース物理設計（全40テーブル・マイグレーション）](#3-データベース物理設計全40テーブルマイグレーション)
-4. [画面ルート（全20画面）＆ 主要APIエンドポイント仕様](#4-画面ルート全20画面--主要apiエンドポイント仕様)
+3. [データベース物理設計（全44テーブル・マイグレーション）](#3-データベース物理設計全44テーブルマイグレーション)
+4. [画面ルート（全21画面）＆ 主要APIエンドポイント仕様](#4-画面ルート全21画面--主要apiエンドポイント仕様)
 5. [セキュリティ・認証認可設計（RBAC・再帰上長・PAT・公開安全ガード）](#5-セキュリティ認証認可設計rbac再帰上長pat公開安全ガード)
 6. [開発環境構築 ＆ テスト実行ハンドブック（ローカル開発）](#6-開発環境構築--テスト実行ハンドブックローカル開発)
 7. [Google Cloud Run 3コンテナ本番運用 ＆ 保守手順](#7-google-cloud-run-3コンテナ本番運用--保守手順)
@@ -92,11 +92,11 @@ flowchart TB
 
 ---
 
-## 3. データベース物理設計（全40テーブル・マイグレーション）
+## 3. データベース物理設計（全44テーブル・マイグレーション）
 
-`backend/app/models.py` および `backend/migrate_sqlite_to_pg.py`（`TABLE_ORDER`）に定義された **全 40 テーブル** の構成である（PostgreSQL 予約語との衝突回避のため `app_user` 等を採用）。
+`backend/app/models.py` および `backend/migrate_sqlite_to_pg.py`（`TABLE_ORDER`）に定義された **全 44 テーブル** の構成である（PostgreSQL 予約語との衝突回避のため `app_user` 等を採用）。
 
-### 3-1. ドメイン別テーブル一覧（全 40 テーブル）
+### 3-1. ドメイン別テーブル一覧（全 44 テーブル）
 
 | ドメイン | テーブル物理名（`TABLE_ORDER` 準拠） | テーブル数 | 主な役割 |
 | :--- | :--- | :---: | :--- |
@@ -106,6 +106,7 @@ flowchart TB
 | **ナレッジ・勉強会** | `article`, `article_like`, `code_snippet`, `study_group`, `study_group_member`, `study_event`, `study_event_participant` | 7 | Markdown技術記事（`is_published` 下書き管理）、いいね、コードスニペット（`is_public` 非公開管理）、勉強会グループ＆イベント |
 | **業務経歴書** | `user_career_profile`, `user_career_skill`, `user_project_history` | 3 | 基本プロフィール・自己PR、経験年数付きスキルセット、参画プロジェクト履歴 |
 | **MCP 認証** | `user_api_token` | 1 | AIエージェント用 Personal Access Token（`token_prefix`, `token_hash` SHA-256一意制約, `expires_at`, `last_used_at`, `revoked_at`） |
+| **現場・案件管理** | `client_account`, `project`, `project_skill`, `project_assignment` | 4 | 顧客/自社アカウント（独立重要度S/A/B/C）、配下案件（1:N・必須`account_id`・重要度）、案件使用スキル関連、N:Nアサイン・稼働率・単価/原価 |
 
 ### 3-2. 主要拡張テーブルの物理カラム定義
 
@@ -131,23 +132,32 @@ flowchart TB
 | `revoked_at` | `DATETIME` | NULL | 失効日時（NULL = 有効） |
 | `created_at` | `DATETIME` | NOT NULL | 作成日時 |
 
+#### (3) `client_account` / `project` / `project_assignment`（アカウント 1:N 案件 1:N アサイン）
+| テーブル | 主要カラム | 物理型 / 制約 | 説明 |
+| :--- | :--- | :--- | :--- |
+| `client_account` | `name`, `importance`, `is_inhouse`, `sales_owner_id` | `VARCHAR(150)` UK / `VARCHAR(10)` `'B'` / `BOOLEAN` | 顧客企業または `自社（社内）` アカウント。独立4段階重要度（`S`/`A`/`B`/`C`）と社内メモを保持 |
+| `project` | `account_id`, `client_name`, `importance`, `status`, `contract_type`, `work_style`, `contract_amount`, `custom_technologies` | `INTEGER` FK(`client_account.id`) NOT NULL / `VARCHAR(10)` `'B'` | 必須 `account_id` でアカウントに1対多帰属。契約形態（`ses`/`dispatch`/`contract`/`inhouse`/`other`）、勤務形態、予算/受注額、JSON技術タグを保持 |
+| `project_skill` | `project_id`, `skill_id` | UK(`project_id`, `skill_id`) | 案件とスキルマスタのN:N関連 |
+| `project_assignment` | `project_id`, `user_id`, `status`, `allocation_percentage`, `phases`, `billing_unit_price`, `cost_unit_price`, `work_memo` | `INTEGER` FK / `INTEGER` `100` / `INTEGER` | N:N兼務アサイン。稼働率(%)合算により100%超過負荷・0%待機・60日以内リリース予定を算出。単価/原価は管理系ロールのみ閲覧可 |
+
 ### 3-3. データベース接続 ＆ 冪等マイグレーション
 * `backend/app/database.py`: 環境変数 `DATABASE_URL` が `postgresql` / `postgres://` で始まる場合は PostgreSQL 用コネクションプール設定（`pool_size=5`, `max_overflow=5`, `pool_pre_ping=True`, `pool_recycle=300`）を使用。未設定時は Cloud Run 上なら `/tmp/skill_platform.db`、ローカルなら `./skill_platform.db` にフォールバックする。
-* `run_schema_migrations()`（起動時自動実行）: `sqlalchemy.inspect` で既存カラムを検証し、SQLite・PostgreSQL 16 の双方に対して不足カラムの `ALTER TABLE` や初期デフォルト補完を冪等に実行する。
+* `run_schema_migrations()`（起動時自動実行）: `sqlalchemy.inspect` で既存カラムを検証し、SQLite・PostgreSQL 16 の双方に対して不足カラムの `ALTER TABLE`（`project.account_id` 追加やレガシー `project` 行の `client_account` 自動生成・バックフィルを含む）や初期デフォルト補完を冪等に実行する。
 
 ---
 
-## 4. 画面ルート（全20画面）＆ 主要APIエンドポイント仕様
+## 4. 画面ルート（全21画面）＆ 主要APIエンドポイント仕様
 
-### 4-1. フロントエンド画面構成（`frontend/src/app` 全20ルート）
+### 4-1. フロントエンド画面構成（`frontend/src/app` 全21ルート）
 | カテゴリ | パス | 機能概要 |
 | :--- | :--- | :--- |
 | **認証・導入** | `/login`, `/onboarding` | ログイン画面、3ステップ初回オンボーディングウィザード |
-| **ホーム** | `/` | マイダッシュボード（4タブ：概要・キャリア / スキル棚卸し / 資格・実績・つながり / 業務経歴書） |
-| **業務経歴書** | `/career/[userId]` | メンバー別業務経歴書（閲覧・マスキングExcel/PDF出力・管理者代理編集） |
+| **ホーム** | `/` | マイダッシュボード（4タブ：概要・キャリア［参画中案件カード含む］ / スキル棚卸し / 資格・実績・つながり / 業務経歴書） |
+| **現場・案件管理** | `/projects` | 管理系ロール（`sales`/`manager`/`admin`）向け4タブ画面（アカウント一覧［配下案件ツリー］/案件一覧［横断］/メンバー稼働状況/リリース予定アラート）、一般社員向け自参画確認＆メモ編集 |
+| **業務経歴書** | `/career/[userId]` | メンバー別業務経歴書（閲覧・参画案件取込・マスキングExcel/PDF出力・管理者代理編集） |
 | **LMS学習** | `/courses`, `/courses/[courseId]` | 学習トラック＆コース一覧、単元ビューア＆修了クイズ |
 | **ナレッジ** | `/knowledge`, `/knowledge/articles/new`, `/knowledge/articles/[articleId]`, `/knowledge/articles/[articleId]/edit` | 技術記事・コードスニペット一覧、記事執筆・詳細・編集 |
-| **勉強会・検索** | `/events`, `/talent` | 勉強会イベント＆グループ管理、スキル別タレント検索 |
+| **勉強会・検索** | `/events`, `/talent` | 勉強会イベント＆グループ管理、スキル・空き状況別タレント検索 |
 | **AI連携設定** | `/settings/mcp` | PAT発行・失効、Antigravity / Claude Code 接続ガイド |
 | **管理・分析** | `/admin/courses`, `/admin/courses/[courseId]/edit`, `/admin/reviews`, `/admin/matrix`, `/admin/skills`, `/analytics`, `/supervisors` | コースCMS、**下書き承認レビュー**、全社マトリクス、スキル定義、統合アナリティクス、N:N上長管理 |
 
@@ -156,8 +166,9 @@ flowchart TB
 | :--- | :--- | :--- |
 | **認証・アカウント** | `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/change-password` | JWT発行、ログイン中ユーザー取得（ロール・未承認件数サマリ含む）、パスワード変更（8文字以上） |
 | **オンボーディング・導線** | `POST /api/users/me/onboarding`, `GET /api/users/me/next-actions` | 3ステップ設定一括保存/スキップ、現在の状況に応じたネクストアクション提案取得 |
-| **スキル・プロフィール** | `GET /api/users/{id}`, `PUT /api/users/{id}/profile`, `POST /api/users/{id}/skills/check`, `GET /api/users/{id}/history`, `GET /api/talent` | ユーザー詳細・プロファイル更新・即時スキルチェック・変動履歴・タレント検索 |
-| **業務経歴書** | `GET /api/users/{id}/career-sheet`, `PUT /api/users/{id}/career-sheet`, `GET /api/users/{id}/career-sheet/export` | 経歴書データ取得・更新、Excel (`.xlsx` 2シート) / PDF (`.pdf`) 生成ダウンロード（`format=xlsx\|pdf&masked=true\|false`） |
+| **スキル・プロフィール** | `GET /api/users/{id}`, `PUT /api/users/{id}/profile`, `POST /api/users/{id}/skills/check`, `GET /api/users/{id}/history`, `GET /api/talent` | ユーザー詳細・プロファイル更新・即時スキルチェック・変動履歴・タレント検索（`availability` / `project_id` フィルタは管理系ロールのみ適用） |
+| **業務経歴書** | `GET /api/users/{id}/career-sheet`, `PUT /api/users/{id}/career-sheet`, `GET /api/users/{id}/career-sheet/export`, `POST /api/users/{id}/career-sheet/import-assignment/{assignment_id}` | 経歴書データ取得・更新、Excel/PDF生成ダウンロード、**参画案件ワンクリック取込（顧客実名非転記）** |
+| **アカウント＆案件管理** | `GET/POST /api/accounts`, `PUT/DELETE /api/accounts/{account_id}`, `GET/POST /api/projects`, `GET /api/projects/my`, `GET/PUT/DELETE /api/projects/{project_id}`, `POST /api/projects/{project_id}/assignments`, `PUT/DELETE /api/projects/assignments/{assignment_id}`, `PATCH /api/projects/assignments/{assignment_id}/self-note` | アカウント(1)➔案件(N)➔アサイン(N:N) CRUD、稼働率集計＆60日以内リリース予定、社員自身の参画状況・作業メモ更新（非管理職向け機密項目秘匿） |
 | **組織・分析・マトリクス** | `GET /api/supervisors/relations`, `POST /api/supervisors/assign`, `POST /api/supervisors/unassign`, `GET /api/analytics/summary`, `GET /api/analytics/dashboard`, `GET /api/matrix/skills`, `GET /api/matrix/department-heatmap`, `GET /api/matrix/export-csv` | N:N上長割当、組織アナリティクス、全社マトリクス＆部署ヒートマップ＆UTF-8 BOM CSV出力 |
 | **LMS・コースCMS** | `GET /api/tracks`, `GET /api/courses/{id}`, `POST /api/lessons/{id}/complete`, `POST /api/courses/{id}/quiz/submit`, `/api/cms/courses*`, `/api/cms/skills*`, `/api/cms/job-types*` | コース受講・クイズ採点・バッジ付与、CMSコース/単元/クイズ管理、スキル定義マスタ管理 |
 | **ナレッジ・勉強会・画像** | `/api/articles*`, `/api/snippets*`, `POST /api/uploads/image`, `GET /uploads/{filename}`, `/api/study-groups*`, `/api/study-events*`, `/api/notifications*`, `/api/bookmarks*` | 技術記事（下書きフィルタ・いいね・ランキング）、コードスニペット、GCS/ローカル画像アップロード＆配信、勉強会・通知・ブックマーク |
@@ -175,12 +186,16 @@ flowchart TB
 | 自分の業務経歴書 編集・出力 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 他社員の業務経歴書 閲覧・出力 | ❌ | ✅ (全社員) | ❌ | ✅ (全階層部下) | ✅ (全社員) |
 | 他社員の業務経歴書 代理編集 | ❌ | ❌ | ❌ | ❌ | ✅ |
+| 自分の参画案件確認・メモ編集・経歴取込 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| アカウント・案件・アサイン管理 ＆ 空きフィルタ | ❌ | ✅ | ❌ | ✅ | ✅ |
 | 自作コース作成・編集CMS | ❌ *(メンターは可)* | ❌ *(メンターは可)* | ✅ (自作のみ) | ✅ | ✅ |
 | 下書き承認レビュー (`/admin/reviews`)・公開 | ❌ | ❌ | ❌ | ✅ | ✅ |
 | 全社マトリクス・統合アナリティクス・上長設定 | ❌ | ❌ | ❌ | ✅ | ✅ |
 | スキル定義マスタ管理 (`/admin/skills`) | ❌ | ❌ | ❌ | ❌ | ✅ |
 | PAT発行・MCPナレッジ検索・記事/スニペット下書き | ✅ | ✅ | ✅ | ✅ | ✅ |
 | MCP コース・単元・クイズ下書き作成 | ❌ *(メンターは可)* | ❌ *(メンターは可)* | ✅ | ✅ | ✅ |
+
+* 営業機密・個人情報保護のため、非管理職（`general` / `creator`）に対しては `GET /api/projects/my` 上で `account_name` のみを返却し、`account_importance`・`project_importance`・`billing_unit_price`・`cost_unit_price`・`internal_notes` はすべて `None` にマスクして返却する（`/api/accounts`, `/api/projects`, `/api/projects/{id}` 自体は `403 Forbidden`）。
 
 ### 5-2. 再帰的全階層上長判定（循環対策付き BFS）
 * `user_supervisor` テーブル（N:N）をもとに、対象ユーザーから上長方向へ幅優先探索（BFS、`visited` セットによる循環参照防止）を実行し、直属上長だけでなく部門長・本部長などの上位上長も部下の業務経歴書・スキル詳細を閲覧可能にしている。
@@ -255,7 +270,7 @@ npm run build
 4. **`currere-frontend`** をデプロイ（`BACKEND_URL=$BackendUrl`、`--min-instances 0`）。
 
 ### 7-2. SQLite ➔ Cloud SQL データ移行（`backend/migrate_sqlite_to_pg.py`）
-ローカル SQLite（`skill_platform.db`）から Cloud SQL PostgreSQL 16 へ全 40 テーブルのデータを移行する場合は、`deploy/README.md` の手順に従い**作業中のみ自分のグローバルIPを許可し、移行完了後直ちに `--clear-authorized-networks` で遮断**する。主キーの PostgreSQL シーケンスも自動で同期される。
+ローカル SQLite（`skill_platform.db`）から Cloud SQL PostgreSQL 16 へ全 44 テーブルのデータを移行する場合は、`deploy/README.md` の手順に従い**作業中のみ自分のグローバルIPを許可し、移行完了後直ちに `--clear-authorized-networks` で遮断**する。主キーの PostgreSQL シーケンスも自動で同期される。
 
 ### 7-3. コスト構造 ＆ ログ監視
 * **コスト最適化**: 3つの Cloud Run コンテナはいずれも `--min-instances 0 --cpu-throttling` のため待機課金ゼロ。Cloud SQL は東京リージョン（`asia-northeast1`）の `db-f1-micro`（シングルゾーン / SSD 10GB・上限20GB自動拡張）で月額約 1,500〜2,200 円、GCS 非公開バケットは数円〜の軽量運用が可能。

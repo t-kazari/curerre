@@ -58,6 +58,9 @@ def run_schema_migrations(target_engine=None):
             ("status", "VARCHAR(20) DEFAULT 'upcoming'"),
             ("completed_at", dt_type),
         ],
+        "project": [
+            ("account_id", "INTEGER"),
+        ],
     }
 
     added_onboarding_status = False
@@ -116,6 +119,81 @@ def run_schema_migrations(target_engine=None):
                     """
                 )
             )
+
+        # Phase 15+: 既存の project 行に account_id が未設定の場合は client_account を自動生成して紐付け
+        if "project" in existing_tables and "client_account" in existing_tables:
+            null_proj_rows = (
+                conn.execute(
+                    text(
+                        """
+                        SELECT id,
+                               COALESCE(NULLIF(TRIM(client_name), ''), '自社（社内）') AS acc_name,
+                               industry,
+                               importance,
+                               sales_owner_id
+                        FROM project
+                        WHERE account_id IS NULL
+                        ORDER BY id ASC
+                        """
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            if null_proj_rows:
+                grouped = {}
+                for r in null_proj_rows:
+                    acc_name = r["acc_name"]
+                    if acc_name not in grouped:
+                        grouped[acc_name] = {
+                            "industry": r["industry"],
+                            "importance": r["importance"] if r["importance"] in ("S", "A", "B", "C") else "B",
+                            "sales_owner_id": r["sales_owner_id"],
+                            "project_ids": [],
+                        }
+                    else:
+                        if not grouped[acc_name]["industry"] and r["industry"]:
+                            grouped[acc_name]["industry"] = r["industry"]
+                        if not grouped[acc_name]["sales_owner_id"] and r["sales_owner_id"]:
+                            grouped[acc_name]["sales_owner_id"] = r["sales_owner_id"]
+                    grouped[acc_name]["project_ids"].append(r["id"])
+
+                for acc_name, meta in grouped.items():
+                    existing_acc = conn.execute(
+                        text("SELECT id FROM client_account WHERE name = :name"),
+                        {"name": acc_name},
+                    ).first()
+                    if existing_acc:
+                        acc_id = existing_acc[0]
+                    else:
+                        is_inhouse = acc_name in ("自社プロダクト", "自社（社内）")
+                        conn.execute(
+                            text(
+                                """
+                                INSERT INTO client_account
+                                    (name, importance, industry, is_inhouse, sales_owner_id, created_at, updated_at)
+                                VALUES
+                                    (:name, :importance, :industry, :is_inhouse, :sales_owner_id, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                                """
+                            ),
+                            {
+                                "name": acc_name,
+                                "importance": meta["importance"],
+                                "industry": meta["industry"],
+                                "is_inhouse": bool(is_inhouse),
+                                "sales_owner_id": meta["sales_owner_id"],
+                            },
+                        )
+                        acc_id = conn.execute(
+                            text("SELECT id FROM client_account WHERE name = :name"),
+                            {"name": acc_name},
+                        ).scalar()
+
+                    for pid in meta["project_ids"]:
+                        conn.execute(
+                            text("UPDATE project SET account_id = :acc_id, client_name = :acc_name WHERE id = :pid"),
+                            {"acc_id": acc_id, "acc_name": acc_name, "pid": pid},
+                        )
 
 
 def ensure_default_passwords():
@@ -769,9 +847,11 @@ def search_talent(
     certification_id: Optional[int] = None,
     is_mentor_only: Optional[bool] = False,
     department: Optional[str] = None,
+    availability: Optional[str] = None,
+    project_id: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
-    """社員検索（スキル・レベル・資格・メンター・キーワード）"""
+    """社員検索（スキル・レベル・資格・メンター・稼働状況・キーワード）"""
     query = db.query(models.User)
 
     if keyword:
@@ -793,8 +873,11 @@ def search_talent(
     viewer_user = db.query(models.User).filter(models.User.id == viewer_id).first()
     # N+1クエリ防止: 一般社員等の場合は逆方向BFSで配下全階層部下IDを1回で先読み
     viewer_sub_ids = None
-    if viewer_user and viewer_user.role not in ("admin", "manager", "sales"):
+    is_mgr = crud.is_project_manager_role(viewer_user)
+    if viewer_user and not is_mgr:
         viewer_sub_ids = crud.get_all_subordinate_ids(db, viewer_user.id)
+
+    preloaded_summaries = crud.build_all_user_assignment_summaries(db) if is_mgr else None
 
     results = []
     for u in users:
@@ -820,12 +903,33 @@ def search_talent(
             if not has_cert:
                 continue
 
+        # 稼働状況・参画案件フィルタは営業・管理職・管理者のみ有効（一般社員への機密露出防止）
+        if is_mgr and preloaded_summaries is not None:
+            summary = preloaded_summaries.get(u.id, schemas.UserAssignmentSummary())
+            if availability:
+                if availability == "bench" and summary.availability_status != "bench":
+                    continue
+                elif availability == "partial" and summary.availability_status != "partial":
+                    continue
+                elif availability == "available" and summary.availability_status not in ("bench", "partial"):
+                    continue
+                elif availability == "full" and summary.availability_status != "full":
+                    continue
+                elif availability == "overloaded" and summary.availability_status != "overloaded":
+                    continue
+                elif availability == "releasing_soon" and not summary.is_releasing_soon:
+                    continue
+            if project_id is not None:
+                if not any(ap.project_id == project_id for ap in summary.active_projects):
+                    continue
+
         prof = crud.get_user_profile(
             db,
             target_user_id=u.id,
             viewer_user_id=viewer_id,
             viewer_user=viewer_user,
             viewer_all_subordinate_ids=viewer_sub_ids,
+            preloaded_assignment_summaries=preloaded_summaries,
         )
         if prof:
             results.append(prof)
@@ -2658,6 +2762,215 @@ def mcp_tool_upsert_quiz_for_course_draft(
 ):
     user, token = pat_ctx
     return crud.mcp_upsert_quiz_for_course_draft(db, user=user, token=token, course_id=course_id, data=data)
+
+
+# ==========================================
+# Phase 15: 現場・参画プロジェクト管理 API（Account -> Project -> Assignment）
+# ==========================================
+
+@app.get("/api/accounts", response_model=List[schemas.AccountResponse])
+def get_accounts_api(
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """顧客・アカウント一覧（配下案件含む）を取得（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.get_accounts(db, viewer=viewer)
+
+
+@app.post("/api/accounts", response_model=schemas.AccountResponse)
+def create_account_api(
+    data: schemas.AccountCreate,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """顧客・アカウントを新規作成（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.create_account(db, data=data, viewer=viewer)
+
+
+@app.put("/api/accounts/{account_id}", response_model=schemas.AccountResponse)
+def update_account_api(
+    account_id: int,
+    data: schemas.AccountUpdate,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """顧客・アカウント情報を更新（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.update_account(db, account_id=account_id, data=data, viewer=viewer)
+
+
+@app.delete("/api/accounts/{account_id}")
+def delete_account_api(
+    account_id: int,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """顧客・アカウントを削除（配下案件がある場合は400・営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.delete_account(db, account_id=account_id, viewer=viewer)
+
+
+@app.get("/api/projects", response_model=schemas.ProjectDashboardResponse)
+def get_projects_dashboard_api(
+    keyword: Optional[str] = Query(None, description="案件名・アカウント名・技術・参画者名"),
+    account_id: Optional[int] = Query(None, description="アカウントID"),
+    account_importance: Optional[str] = Query(None, description="アカウント重要度 S/A/B/C"),
+    importance: Optional[str] = Query(None, description="案件重要度 S/A/B/C"),
+    status: Optional[str] = Query(None, description="案件ステータス"),
+    contract_type: Optional[str] = Query(None, description="契約形態"),
+    skill_id: Optional[int] = Query(None, description="使用スキルID"),
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """全社 アカウント＆現場・案件一覧、KPI、メンバー稼働状況、リリース予定アラートを取得（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.get_project_dashboard(
+        db,
+        viewer=viewer,
+        keyword=keyword,
+        account_id=account_id,
+        account_importance=account_importance,
+        importance=importance,
+        status=status,
+        contract_type=contract_type,
+        skill_id=skill_id,
+    )
+
+
+@app.get("/api/projects/my", response_model=schemas.MyProjectsResponse)
+def get_my_projects_api(
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """ログイン中ユーザー本人の参画中・予定・終了済み現場/案件を取得（金額・社内メモ除外）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.get_my_projects(db, user=viewer)
+
+
+@app.get("/api/projects/{project_id}", response_model=schemas.ProjectResponse)
+def get_project_detail_api(
+    project_id: int,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """現場・案件詳細を取得（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.get_project_detail(db, project_id=project_id, viewer=viewer)
+
+
+@app.post("/api/projects", response_model=schemas.ProjectResponse)
+def create_project_api(
+    data: schemas.ProjectCreate,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """現場・案件を新規作成（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.create_project(db, data=data, viewer=viewer)
+
+
+@app.put("/api/projects/{project_id}", response_model=schemas.ProjectResponse)
+def update_project_api(
+    project_id: int,
+    data: schemas.ProjectUpdate,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """現場・案件情報を更新（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.update_project(db, project_id=project_id, data=data, viewer=viewer)
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project_api(
+    project_id: int,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """現場・案件を削除（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.delete_project(db, project_id=project_id, viewer=viewer)
+
+
+@app.post("/api/projects/{project_id}/assignments", response_model=schemas.ProjectAssignmentResponse)
+def create_project_assignment_api(
+    project_id: int,
+    data: schemas.ProjectAssignmentCreate,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """現場・案件にメンバーをアサイン（N:N 兼務対応・営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.create_project_assignment(db, project_id=project_id, data=data, viewer=viewer)
+
+
+@app.put("/api/projects/assignments/{assignment_id}", response_model=schemas.ProjectAssignmentResponse)
+def update_project_assignment_api(
+    assignment_id: int,
+    data: schemas.ProjectAssignmentUpdate,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """アサイン情報（稼働率・役割・期間・単価・ステータス等）を更新（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.update_project_assignment(db, assignment_id=assignment_id, data=data, viewer=viewer)
+
+
+@app.delete("/api/projects/assignments/{assignment_id}")
+def delete_project_assignment_api(
+    assignment_id: int,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """アサイン情報を削除（営業/管理職/管理者限定）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.delete_project_assignment(db, assignment_id=assignment_id, viewer=viewer)
+
+
+@app.patch("/api/projects/assignments/{assignment_id}/self-note", response_model=schemas.ProjectAssignmentResponse)
+def update_my_assignment_note_api(
+    assignment_id: int,
+    data: schemas.ProjectAssignmentSelfUpdate,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """社員本人が自分のアサインの業務メモ・担当フェーズを更新"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.update_my_assignment_note(db, assignment_id=assignment_id, data=data, user=viewer)
+
+
+@app.post("/api/users/{user_id}/career-sheet/import-assignment/{assignment_id}", response_model=schemas.ProjectHistoryResponse)
+def import_assignment_to_career_sheet_api(
+    user_id: int,
+    assignment_id: int,
+    viewer_id: Optional[int] = Query(None, description="操作者のユーザーID"),
+    token_user: Optional[models.User] = Depends(auth.get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    """参画案件を業務経歴書へワンクリック取り込み（顧客実名は転記しない）"""
+    viewer = resolve_viewer_user(db, viewer_id=viewer_id, token_user=token_user)
+    return crud.import_assignment_to_career_sheet(
+        db,
+        target_user_id=user_id,
+        assignment_id=assignment_id,
+        viewer=viewer,
+    )
 
 
 
