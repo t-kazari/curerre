@@ -9,14 +9,18 @@ def run_schema_migrations(target_engine=None):
     is_pg = eng.dialect.name == "postgresql"
     dt_type = "TIMESTAMP" if is_pg else "DATETIME"
     bool_false = "FALSE" if is_pg else "0"
+    bool_true = "TRUE" if is_pg else "1"
 
     inspector = inspect(eng)
     existing_tables = set(inspector.get_table_names())
 
     migrations = {
         "app_user": [
+            ("name_kana", "VARCHAR(120)"),
             ("hashed_password", "VARCHAR(255)"),
             ("is_mentor", f"BOOLEAN DEFAULT {bool_false}"),
+            ("is_active", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
+            ("deactivated_at", dt_type),
             ("teams_id", "VARCHAR(120)"),
             ("target_job_type_id", "INTEGER"),
             ("target_career_notes", "TEXT"),
@@ -35,6 +39,19 @@ def run_schema_migrations(target_engine=None):
         "project": [
             ("account_id", "INTEGER"),
         ],
+        "user_project_history": [
+            ("source_assignment_id", "INTEGER"),
+        ],
+        "project_skill": [
+            ("required_level", "INTEGER NOT NULL DEFAULT 1"),
+            ("is_mandatory", f"BOOLEAN NOT NULL DEFAULT {bool_true}"),
+        ],
+        "user_skill": [
+            ("endorsed_level", "INTEGER"),
+            ("endorsed_by_id", "INTEGER"),
+            ("endorsed_at", dt_type),
+            ("endorsement_note", "TEXT"),
+        ],
     }
 
     added_onboarding_status = False
@@ -49,6 +66,15 @@ def run_schema_migrations(target_engine=None):
                     conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
                     if table_name == "app_user" and col_name == "onboarding_status":
                         added_onboarding_status = True
+
+        # app_user.is_active が NULL の既存行を True に補正（SQLite/PG両対応・冪等）
+        if "app_user" in existing_tables:
+            conn.execute(text(f"UPDATE app_user SET is_active = {bool_true} WHERE is_active IS NULL"))
+
+        # project_skill.required_level / is_mandatory の NULL 補正（SQLite/PG両対応・冪等）
+        if "project_skill" in existing_tables:
+            conn.execute(text("UPDATE project_skill SET required_level = 1 WHERE required_level IS NULL"))
+            conn.execute(text(f"UPDATE project_skill SET is_mandatory = {bool_true} WHERE is_mandatory IS NULL"))
 
         # 本番・既存ユーザー保護の1回限りバックフィル（onboarding_status 列を新設したタイミングのみ）
         if added_onboarding_status and "app_user" in existing_tables:

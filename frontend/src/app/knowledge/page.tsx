@@ -30,17 +30,17 @@ export default function KnowledgePage() {
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             <div>
               <div className="flex items-center gap-2 mb-2">
-                <span className="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                <span className="bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1">
                   <Sparkles className="w-3.5 h-3.5" />
                   ナレッジプラットフォーム
                 </span>
-                <span className="text-xs text-slate-500 font-mono">Phase 4</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Phase 4</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-                社内ナレッジ ＆ コードストレージ
+                社内ナレッジ ＆ テンプレートハブ
               </h1>
               <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl">
-                現場の実践ノウハウ、トラブルシューティング、再利用可能なコードスニペットを共有し、組織全体の学習と開発効率を加速させます。
+                技術メモ、営業提案・商談事例、業務マニュアル、定型テンプレートやコードスニペットまで全社の知見を共有し、業務効率と学びを加速させます。
               </p>
             </div>
 
@@ -60,7 +60,7 @@ export default function KnowledgePage() {
                   className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-md hover:shadow-lg transition flex items-center gap-2 text-sm cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>新規記事を執筆</span>
+                  <span>新規記事を作成</span>
                 </Link>
               ) : (
                 <button
@@ -69,7 +69,7 @@ export default function KnowledgePage() {
                   className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-xs hover:shadow-md transition flex items-center gap-2 text-sm cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>スニペットを追加</span>
+                  <span>スニペット・テンプレートを追加</span>
                 </button>
               )}
             </div>
@@ -86,7 +86,7 @@ export default function KnowledgePage() {
               }`}
             >
               <FileText className="w-4 h-4" />
-              <span>技術記事 (Articles)</span>
+              <span>記事 (Articles)</span>
               <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
                 {kp.totalArticlesCount || kp.articles.length}
               </span>
@@ -102,7 +102,7 @@ export default function KnowledgePage() {
               }`}
             >
               <Code className="w-4 h-4" />
-              <span>プログラムストレージ (Snippets)</span>
+              <span>スニペット・定型テンプレート</span>
               <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
                 {kp.totalSnippetsCount || kp.snippets.length}
               </span>
@@ -209,8 +209,8 @@ export default function KnowledgePage() {
         open={kp.deleteTargetSnippetId !== null}
         onClose={() => kp.setDeleteTargetSnippetId(null)}
         onConfirm={kp.confirmDeleteSnippet}
-        title="スニペットの削除"
-        description="このコードスニペットを削除しますか？"
+        title="スニペット・テンプレートの削除"
+        description="このスニペット・定型テンプレートを削除しますか？"
         confirmLabel="削除する"
         variant="danger"
         loading={kp.deletingSnippet}

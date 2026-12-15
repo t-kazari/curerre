@@ -69,7 +69,7 @@ export function BookmarksTab({
             }`}
           >
             <Code className="w-3.5 h-3.5 text-emerald-600" />
-            <span>スニペットのみ</span>
+            <span>スニペット・テンプレートのみ</span>
           </button>
         </div>
 
@@ -90,7 +90,7 @@ export function BookmarksTab({
             保存されたナレッジはありません
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 max-w-sm mx-auto leading-relaxed">
-            業務でよく参照する技術記事やコードスニペットの「ブックマーク」アイコンをクリックすると、ここにお気に入りが集約されます。
+            業務でよく参照する記事や定型テンプレート・スニペットの「ブックマーク」アイコンをクリックすると、ここにお気に入りが集約されます。
           </p>
           <div className="flex items-center justify-center gap-3">
             <button
@@ -107,7 +107,7 @@ export function BookmarksTab({
               className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
             >
               <Code className="w-4 h-4" />
-              <span>スニペットを探す</span>
+              <span>テンプレートを探す</span>
             </button>
           </div>
         </div>
@@ -130,12 +130,12 @@ export function BookmarksTab({
                     {bm.target_type === "article" ? (
                       <>
                         <FileText className="w-3 h-3" />
-                        <span>技術記事</span>
+                        <span>記事</span>
                       </>
                     ) : (
                       <>
                         <Code className="w-3 h-3" />
-                        <span>スニペット ({bm.extra_info})</span>
+                        <span>テンプレート ({bm.extra_info})</span>
                       </>
                     )}
                   </span>

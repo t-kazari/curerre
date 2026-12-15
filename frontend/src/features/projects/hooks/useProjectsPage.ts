@@ -71,6 +71,9 @@ export function useProjectsPage() {
   const [assignmentModalOpen, setAssignmentModalOpen] = useState(false);
   const [assignmentProject, setAssignmentProject] = useState<ProjectItem | null>(null);
   const [editingAssignment, setEditingAssignment] = useState<ProjectAssignmentItem | null>(null);
+  const [preselectedAssigneeId, setPreselectedAssigneeId] = useState<number | null>(null);
+  const [matchingModalOpen, setMatchingModalOpen] = useState(false);
+  const [matchingProject, setMatchingProject] = useState<ProjectItem | null>(null);
 
   // 一般社員の業務メモ・フェーズ編集用ステート
   const [editingSelfId, setEditingSelfId] = useState<number | null>(null);
@@ -321,16 +324,48 @@ export function useProjectsPage() {
   };
 
   const openNewAssignmentModal = (proj: ProjectItem) => {
+    setPreselectedAssigneeId(null);
     setAssignmentProject(proj);
     setEditingAssignment(null);
     setAssignmentModalOpen(true);
   };
 
   const openEditAssignmentModal = (proj: ProjectItem, assign: ProjectAssignmentItem) => {
+    setPreselectedAssigneeId(null);
     setAssignmentProject(proj);
     setEditingAssignment(assign);
     setAssignmentModalOpen(true);
   };
+
+  const openMatchingModal = (proj: ProjectItem) => {
+    setMatchingProject(proj);
+    setMatchingModalOpen(true);
+  };
+
+  const closeMatchingModal = () => {
+    setMatchingModalOpen(false);
+  };
+
+  const openAssignmentFromMatching = (proj: ProjectItem, userId: number) => {
+    setMatchingModalOpen(false);
+    setPreselectedAssigneeId(userId);
+    setAssignmentProject(proj);
+    setEditingAssignment(null);
+    setAssignmentModalOpen(true);
+  };
+
+  const closeAssignmentModal = () => {
+    setAssignmentModalOpen(false);
+    setPreselectedAssigneeId(null);
+  };
+
+  const assignmentMemberUtilizations = useMemo(() => {
+    const base = dashboard?.member_utilizations || [];
+    if (preselectedAssigneeId === null) return base;
+    const target = base.find((m) => m.user_id === preselectedAssigneeId);
+    if (!target) return base;
+    return [target, ...base.filter((m) => m.user_id !== preselectedAssigneeId)];
+  }, [dashboard, preselectedAssigneeId]);
 
   const handleDeleteAccount = (acc: AccountItem) => {
     if (!currentUser) return;
@@ -494,8 +529,15 @@ export function useProjectsPage() {
     setAssignmentModalOpen,
     assignmentProject,
     editingAssignment,
+    assignmentMemberUtilizations,
     openNewAssignmentModal,
     openEditAssignmentModal,
+    closeAssignmentModal,
+    matchingModalOpen,
+    matchingProject,
+    openMatchingModal,
+    closeMatchingModal,
+    openAssignmentFromMatching,
     handleDeleteAccount,
     handleDeleteProject,
     handleDeleteAssignment,

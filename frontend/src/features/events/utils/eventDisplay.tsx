@@ -8,6 +8,7 @@ import {
   Building2,
   Layers,
   Video,
+  Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 
@@ -39,6 +40,13 @@ export function getEventTypeBadge(type: string) {
         <Badge variant="info" size="sm">
           <Award className="w-3 h-3 text-sky-600" />
           <span>資格対策</span>
+        </Badge>
+      );
+    case "other":
+      return (
+        <Badge variant="outline" size="sm">
+          <Users className="w-3 h-3 text-slate-500 dark:text-slate-400" />
+          <span>交流会・その他</span>
         </Badge>
       );
     default:

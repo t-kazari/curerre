@@ -15,9 +15,116 @@ import {
   Tag,
   AlertCircle,
   X,
+  FileText,
+  RotateCcw,
 } from "lucide-react";
 import { getErrorMessage } from "@/lib/errors";
 import { MarkdownEditor } from "@/components/shared/MarkdownEditor";
+
+const DEFAULT_CONTENT = [
+  "## 概要",
+  "ここに記事・ナレッジの概要や目的を記載します。",
+  "",
+  "## 背景・解決したい課題",
+  "どのような業務課題や相談・状況に直面したか、背景をまとめます。",
+  "",
+  "## 実践内容・手順・ポイント",
+  "1. 実施した手順やアプローチ",
+  "2. 工夫した点・注意点",
+  "",
+  "## まとめ・参考情報",
+  "- 得られた成果や次に活かせるポイント",
+  "- 関連資料・参考リンク",
+].join("\n");
+
+const ARTICLE_TEMPLATES: readonly {
+  key: string;
+  label: string;
+  content: string;
+}[] = [
+  {
+    key: "tech",
+    label: "技術メモ・Tips",
+    content: [
+      "## 概要",
+      "ここに技術メモや検証の目的を記載します。",
+      "",
+      "## 発生した課題・環境",
+      "- 対象環境・バージョン:",
+      "- 直面した事象やエラー内容:",
+      "",
+      "## 解決手順・実装例",
+      "```typescript",
+      "// ここに手順やサンプルコードを記述します",
+      "```",
+      "",
+      "## まとめ・注意点",
+      "- 再発防止や運用上のポイント",
+    ].join("\n"),
+  },
+  {
+    key: "sales",
+    label: "営業提案・商談事例",
+    content: [
+      "## 顧客・案件の背景",
+      "- 業種・規模感（社名等の機密情報はマスクして記載）:",
+      "- 顧客の課題・相談内容:",
+      "",
+      "## 提案のポイント・アプローチ",
+      "1. 訴求した価値・解決策",
+      "2. 競合や他案と比較した差別化ポイント",
+      "",
+      "## 商談・折衝での工夫と反応",
+      "- 顧客からの主な質問・懸念と回答例",
+      "",
+      "## 成果・今後の再現ポイント",
+      "- 他案件でも活用できるノウハウ・次回への改善点",
+    ].join("\n"),
+  },
+  {
+    key: "manual",
+    label: "業務マニュアル・規程",
+    content: [
+      "## 目的・対象範囲",
+      "このマニュアル・規程の対象業務と適用範囲を記載します。",
+      "",
+      "## 事前準備・必要な権限",
+      "- 必要なアカウント・ツール・申請先",
+      "",
+      "## 作業手順（チェックリスト）",
+      "- [ ] ステップ1: ",
+      "- [ ] ステップ2: ",
+      "- [ ] ステップ3: ",
+      "",
+      "## よくある質問・問い合わせ先",
+      "- 判断に迷うケースの相談窓口・ルール",
+    ].join("\n"),
+  },
+  {
+    key: "blank",
+    label: "白紙",
+    content: "",
+  },
+];
+
+const POPULAR_TAG_SUGGESTIONS: readonly string[] = [
+  "営業提案",
+  "顧客折衝",
+  "業務改善",
+  "人事・労務",
+  "バックオフィス",
+  "オンボーディング",
+  "React",
+  "Next.js",
+  "TypeScript",
+  "Python",
+  "FastAPI",
+  "Docker",
+  "SQLAlchemy",
+  "CI/CD",
+  "インフラ",
+  "UI/UX",
+];
 
 interface ArticleFormProps {
   initialData?: {
@@ -48,28 +155,11 @@ export default function ArticleForm({
   const router = useRouter();
   const { currentUser } = useCurrentUser();
 
-  const DEFAULT_CONTENT = [
-    "## 概要",
-    "ここに記事の概要や目的を記載します。",
-    "",
-    "## 解決した課題・背景",
-    "どのようなエラーや仕様課題に直面したか、背景をまとめます。",
-    "",
-    "## 実装例・手順",
-    "```typescript",
-    "// ここにサンプルコードを記述します",
-    "export const example = () => {",
-    '  console.log("Hello Currere!");',
-    "};",
-    "```",
-    "",
-    "## まとめ・Tips",
-    "- 重要な注意点やパフォーマンス考慮事項",
-    "- 参考リンクや公式ドキュメント",
-  ].join("\n");
-
   const [title, setTitle] = useState(initialData?.title || "");
-  const [content, setContent] = useState(initialData?.content || DEFAULT_CONTENT);
+  const [content, setContent] = useState(
+    initialData?.content !== undefined ? initialData.content : DEFAULT_CONTENT
+  );
+  const [previousContent, setPreviousContent] = useState<string | null>(null);
   const [skillId, setSkillId] = useState<number | undefined>(
     initialData?.skill_id || undefined
   );
@@ -83,18 +173,17 @@ export default function ArticleForm({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const POPULAR_TAG_SUGGESTIONS = [
-    "React",
-    "Next.js",
-    "TypeScript",
-    "Python",
-    "FastAPI",
-    "Docker",
-    "SQLAlchemy",
-    "CI/CD",
-    "インフラ",
-    "UI/UX",
-  ];
+  const handleApplyTemplate = (templateContent: string) => {
+    setPreviousContent(content);
+    setContent(templateContent);
+  };
+
+  const handleUndoTemplate = () => {
+    if (previousContent !== null) {
+      setContent(previousContent);
+      setPreviousContent(null);
+    }
+  };
 
   const handleAddTag = (tagToAdd: string) => {
     const clean = tagToAdd.trim().replace(/^#/, "").trim();
@@ -160,17 +249,17 @@ export default function ArticleForm({
         <div className="flex items-center gap-3">
           <Link
             href="/knowledge"
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition"
+            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>
             <h1 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-indigo-600" />
-              <span>{isEditing ? "記事を編集" : "新規技術記事を執筆"}</span>
+              <span>{isEditing ? "記事を編集" : "新規ナレッジ・記事を作成"}</span>
             </h1>
-            <p className="text-[11px] text-slate-500 hidden sm:block">
-              社内の仲間に役立つ知見やTipsをMarkdownで共有しましょう
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">
+              社内の仲間に役立つ実践知見・業務ノウハウ・提案事例をMarkdownで共有しましょう
             </p>
           </div>
         </div>
@@ -256,15 +345,15 @@ export default function ArticleForm({
 
       {/* エラーメッセージ */}
       {errorMessage && (
-        <div className="bg-rose-50 border-b border-rose-200 px-6 py-2.5 text-xs text-rose-700 font-bold flex items-center justify-between">
+        <div className="bg-rose-50 dark:bg-rose-950/50 border-b border-rose-200 dark:border-rose-800 px-6 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-bold flex items-center justify-between">
           <span className="flex items-center gap-1.5">
-            <AlertCircle className="w-4 h-4 text-rose-600" />
+            <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
             <span>{errorMessage}</span>
           </span>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
-            className="text-rose-500 hover:text-rose-800 cursor-pointer"
+            className="text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -277,7 +366,7 @@ export default function ArticleForm({
           {/* タイトル入力 */}
           <input
             type="text"
-            placeholder="記事のタイトルを入力（例: Dockerコンテナ軽量化の実践Tips 5選）"
+            placeholder="記事のタイトルを入力（例: 大手向け提案の成功パターン / Docker軽量化Tips）"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="flex-1 text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 placeholder:text-slate-400 dark:placeholder:text-slate-500"
@@ -354,8 +443,8 @@ export default function ArticleForm({
 
           {/* おすすめサジェスト */}
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-            <span className="text-slate-500 font-medium">おすすめ:</span>
-            {POPULAR_TAG_SUGGESTIONS.filter((s) => !tags.includes(s)).slice(0, 7).map((s) => (
+            <span className="text-slate-500 dark:text-slate-400 font-medium">おすすめ:</span>
+            {POPULAR_TAG_SUGGESTIONS.filter((s) => !tags.includes(s)).map((s) => (
               <button
                 key={s}
                 type="button"
@@ -365,6 +454,34 @@ export default function ArticleForm({
                 +{s}
               </button>
             ))}
+          </div>
+
+          {/* 用途別テンプレート挿入バー */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
+            <span className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1 mr-1">
+              <FileText className="w-3.5 h-3.5 text-indigo-500" />
+              <span>本文テンプレート:</span>
+            </span>
+            {ARTICLE_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.key}
+                type="button"
+                onClick={() => handleApplyTemplate(tpl.content)}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/60 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 font-semibold transition cursor-pointer"
+              >
+                {tpl.label}
+              </button>
+            ))}
+            {previousContent !== null && (
+              <button
+                type="button"
+                onClick={handleUndoTemplate}
+                className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/80 border border-amber-200 dark:border-amber-800 font-semibold transition cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>直前の本文に戻す</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

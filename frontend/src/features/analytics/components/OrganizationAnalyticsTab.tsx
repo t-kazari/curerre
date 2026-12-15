@@ -8,7 +8,24 @@ interface OrganizationAnalyticsTabProps {
   org: OrganizationAnalytics;
 }
 
+const CATEGORY_BADGE_PALETTE = [
+  "bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-100 dark:border-blue-800/60",
+  "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border-indigo-100 dark:border-indigo-800/60",
+  "bg-purple-50 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 border-purple-100 dark:border-purple-800/60",
+  "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-100 dark:border-emerald-800/60",
+  "bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border-sky-100 dark:border-sky-800/60",
+  "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-100 dark:border-amber-800/60",
+] as const;
+
 export function OrganizationAnalyticsTab({ org }: OrganizationAnalyticsTabProps) {
+  const categoryColumns = Array.from(
+    new Set(
+      Object.values(org.department_skill_averages || {}).flatMap((cats) =>
+        Object.keys(cats)
+      )
+    )
+  );
+
   return (
     <div className="space-y-8 animate-fadeIn">
       {/* 職種別要件充足率 ＆ 部署別充足率 */}
@@ -139,13 +156,15 @@ export function OrganizationAnalyticsTab({ org }: OrganizationAnalyticsTabProps)
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-700/80 text-slate-500 dark:text-slate-400 bg-slate-50/80 dark:bg-slate-800/70">
                 <th className="py-3 px-4 font-bold">部署名</th>
-                <th className="py-3 px-4 font-bold">プログラミング言語</th>
-                <th className="py-3 px-4 font-bold">クラウド &amp; インフラ</th>
-                <th className="py-3 px-4 font-bold">上流 &amp; ビジネス</th>
+                {categoryColumns.map((catName) => (
+                  <th key={catName} className="py-3 px-4 font-bold">
+                    {catName}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {Object.entries(org.department_skill_averages).map(
+              {Object.entries(org.department_skill_averages || {}).map(
                 ([dept, cats]) => (
                   <tr
                     key={dept}
@@ -154,21 +173,20 @@ export function OrganizationAnalyticsTab({ org }: OrganizationAnalyticsTabProps)
                     <td className="py-3.5 px-4 font-extrabold text-slate-900 dark:text-slate-100">
                       {dept}
                     </td>
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1 bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 font-bold px-2.5 py-1 rounded-md border border-blue-100 dark:border-blue-800/60">
-                        Lv.{cats["プログラミング言語"] || 1.0}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 font-bold px-2.5 py-1 rounded-md border border-indigo-100 dark:border-indigo-800/60">
-                        Lv.{cats["クラウド & インフラ"] || 1.0}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1 bg-purple-50 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 font-bold px-2.5 py-1 rounded-md border border-purple-100 dark:border-purple-800/60">
-                        Lv.{cats["上流 & ビジネス"] || 1.0}
-                      </span>
-                    </td>
+                    {categoryColumns.map((catName, idx) => {
+                      const badgeClass =
+                        CATEGORY_BADGE_PALETTE[idx % CATEGORY_BADGE_PALETTE.length];
+                      const avgLevel = cats[catName] ?? 1.0;
+                      return (
+                        <td key={catName} className="py-3.5 px-4">
+                          <span
+                            className={`inline-flex items-center gap-1 font-bold px-2.5 py-1 rounded-md border ${badgeClass}`}
+                          >
+                            Lv.{avgLevel}
+                          </span>
+                        </td>
+                      );
+                    })}
                   </tr>
                 )
               )}

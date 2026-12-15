@@ -57,7 +57,7 @@ export default function UserMenu({
         <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center font-bold text-xs shadow-2xs shrink-0">
           {currentUser.name.charAt(0)}
         </div>
-        <div className="hidden md:block lg:hidden xl:block text-left max-w-[116px]">
+        <div className="hidden md:block text-left max-w-[116px]">
           <div className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-tight truncate">
             {currentUser.name}
           </div>

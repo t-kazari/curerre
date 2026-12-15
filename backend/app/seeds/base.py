@@ -6,8 +6,10 @@ from app.core.database import Base, SessionLocal, engine
 from app.core.time import utc_now
 from app.seeds.career import seed_career_sheet_data
 from app.seeds.events import seed_study_groups_and_events
+from app.seeds.growth import seed_growth_data
 from app.seeds.knowledge import seed_knowledge_data
 from app.seeds.lms import seed_lms_data
+from app.seeds.masters import seed_master_data
 from app.seeds.notifications import seed_notification_data
 from app.seeds.projects import seed_projects
 
@@ -32,6 +34,7 @@ def seed_database():
             web_job = db.query(models.JobType).filter(models.JobType.name == "Webアプリケーションエンジニア").first()
             creator_user = models.User(
                 name="小林 クリエイター",
+                name_kana="コバヤシ クリエイター",
                 email="creator@example.com",
                 role="creator",
                 department="プロダクト開発部",
@@ -53,6 +56,7 @@ def seed_database():
             from app.auth import get_password_hash
             newcomer_user = models.User(
                 name="新人 太郎",
+                name_kana="シンジン タロウ",
                 email="newcomer@example.com",
                 role="general",
                 department="プロダクト開発部",
@@ -75,6 +79,7 @@ def seed_database():
             from app.auth import get_password_hash
             sales_user = models.User(
                 name="中村 営業",
+                name_kana="ナカムラ エイギョウ",
                 email="sales@example.com",
                 role="sales",
                 department="法人営業部",
@@ -91,6 +96,29 @@ def seed_database():
             db.commit()
             print("Added sales user (sales@example.com).")
 
+        seed_kana_map = {
+            "sato@example.com": "サトウ ケンタ",
+            "suzuki@example.com": "スズキ ヒナ",
+            "tanaka@example.com": "タナカ マコト",
+            "yamada@example.com": "ヤマダ カチョウ",
+            "admin@example.com": "タカハシ カンリシャ",
+            "creator@example.com": "コバヤシ クリエイター",
+            "newcomer@example.com": "シンジン タロウ",
+            "sales@example.com": "ナカムラ エイギョウ",
+        }
+        missing_kana = (
+            db.query(models.User)
+            .filter(
+                models.User.email.in_(list(seed_kana_map.keys())),
+                (models.User.name_kana == None) | (models.User.name_kana == ""),
+            )
+            .all()
+        )
+        if missing_kana:
+            for u in missing_kana:
+                u.name_kana = seed_kana_map.get(u.email)
+            db.commit()
+
         print("Basic database already seeded. Checking LMS data, Knowledge data, Notifications, Events, and Career Sheets...")
         seed_lms_data(db)
         seed_knowledge_data(db)
@@ -98,6 +126,8 @@ def seed_database():
         seed_study_groups_and_events(db)
         seed_career_sheet_data(db)
         seed_projects(db)
+        seed_growth_data(db)
+        seed_master_data(db)
         db.close()
         return
 
@@ -289,6 +319,7 @@ def seed_database():
     users = [
         models.User(
             name="佐藤 健太",
+            name_kana="サトウ ケンタ",
             email="sato@example.com",
             role="general",
             department="第一システム開発部",
@@ -303,6 +334,7 @@ def seed_database():
         ),
         models.User(
             name="鈴木 陽菜",
+            name_kana="スズキ ヒナ",
             email="suzuki@example.com",
             role="general",
             department="クラウド推進部",
@@ -317,6 +349,7 @@ def seed_database():
         ),
         models.User(
             name="田中 誠",
+            name_kana="タナカ マコト",
             email="tanaka@example.com",
             role="general",
             department="第一システム開発部",
@@ -331,6 +364,7 @@ def seed_database():
         ),
         models.User(
             name="山田 課長",
+            name_kana="ヤマダ カチョウ",
             email="yamada@example.com",
             role="manager",
             department="システム開発本部",
@@ -345,6 +379,7 @@ def seed_database():
         ),
         models.User(
             name="高橋 管理者",
+            name_kana="タカハシ カンリシャ",
             email="admin@example.com",
             role="admin",
             department="人事情報システム部",
@@ -359,6 +394,7 @@ def seed_database():
         ),
         models.User(
             name="小林 クリエイター",
+            name_kana="コバヤシ クリエイター",
             email="creator@example.com",
             role="creator",
             department="プロダクト開発部",
@@ -373,6 +409,7 @@ def seed_database():
         ),
         models.User(
             name="新人 太郎",
+            name_kana="シンジン タロウ",
             email="newcomer@example.com",
             role="general",
             department="プロダクト開発部",
@@ -388,6 +425,7 @@ def seed_database():
         ),
         models.User(
             name="中村 営業",
+            name_kana="ナカムラ エイギョウ",
             email="sales@example.com",
             role="sales",
             department="法人営業部",
@@ -475,10 +513,15 @@ def seed_database():
     )
     db.commit()
 
-    # LMS学習データ・業務経歴書サンプルの初期投入
+    # LMS学習データ・ナレッジ・通知・イベント・業務経歴書サンプルの初期投入
     seed_lms_data(db)
+    seed_knowledge_data(db)
+    seed_notification_data(db)
+    seed_study_groups_and_events(db)
     seed_career_sheet_data(db)
     seed_projects(db)
+    seed_growth_data(db)
+    seed_master_data(db)
 
     db.close()
     print("Database seeding with new features completed successfully!")

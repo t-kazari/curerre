@@ -14,12 +14,17 @@ import CodeBlock from "@/components/CodeBlock";
 
 const SNIPPET_LANGUAGES = [
   "all",
+  "markdown",
+  "text",
   "typescript",
+  "javascript",
   "python",
   "sql",
   "yaml",
   "bash",
   "dockerfile",
+  "html",
+  "json",
 ] as const;
 
 export interface SnippetsTabProps {
@@ -86,7 +91,7 @@ export function SnippetsTab({
           <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
           <input
             type="text"
-            placeholder="スニペット名やコード内容を検索..."
+            placeholder="テンプレート名や内容・本文を検索..."
             value={snippetQuery}
             onChange={(e) => onChangeQuery(e.target.value)}
             className="w-full pl-9 pr-4 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-slate-50 dark:bg-slate-900/60 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900"
@@ -96,23 +101,23 @@ export function SnippetsTab({
 
       {loadingSnippets ? (
         <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 text-slate-400">
-          コードスニペットを読み込み中...
+          スニペット・定型テンプレートを読み込み中...
         </div>
       ) : snippets.length === 0 ? (
         <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
           <Code className="w-12 h-12 text-slate-300 mx-auto mb-3" />
           <h3 className="text-base font-bold text-slate-800 dark:text-slate-200 mb-1">
-            スニペットが見つかりませんでした
+            スニペット・テンプレートが見つかりませんでした
           </h3>
-          <p className="text-xs text-slate-500 mb-4">
-            チームで共有したいコードや設定ファイルを登録してみましょう。
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+            チームで共有したい定型文・チェックリスト・コード・設定ファイルを登録してみましょう。
           </p>
           <button
             type="button"
             onClick={onOpenSnippetModal}
             className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> スニペットを追加
+            <Plus className="w-4 h-4" /> スニペット・テンプレートを追加
           </button>
         </div>
       ) : (
@@ -188,14 +193,14 @@ export function SnippetsTab({
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      <span>{isCopied ? "コピー完了!" : "コードをコピー"}</span>
+                      <span>{isCopied ? "コピー完了!" : "内容をコピー"}</span>
                     </button>
 
                     {canManage && (
                       <button
                         type="button"
                         onClick={() => onRequestDelete(snippet.id)}
-                        title="スニペットを削除"
+                        title="削除"
                         className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />

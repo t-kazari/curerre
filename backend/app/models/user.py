@@ -13,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     desc,
     func,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -26,12 +27,15 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)
+    name_kana = Column(String(120), nullable=True, index=True)
     email = Column(String(120), unique=True, index=True, nullable=False)
     role = Column(String(50), nullable=False, default="general")  # general, creator, manager, admin
     department = Column(String(100), nullable=True)
     target_job_type_id = Column(Integer, ForeignKey("job_type.id"), nullable=True)
     target_career_notes = Column(Text, nullable=True)
     is_mentor = Column(Boolean, default=False)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
+    deactivated_at = Column(DateTime, nullable=True)
     teams_id = Column(String(120), nullable=True)
     hashed_password = Column(String(255), nullable=True)
     onboarding_status = Column(String(30), nullable=False, default="not_started", server_default="not_started")
@@ -41,7 +45,7 @@ class User(Base):
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     target_job_type = relationship("JobType", back_populates="users")
-    user_skills = relationship("UserSkill", back_populates="user", cascade="all, delete-orphan")
+    user_skills = relationship("UserSkill", foreign_keys="UserSkill.user_id", back_populates="user", cascade="all, delete-orphan")
     user_skill_items = relationship("UserSkillItem", back_populates="user", cascade="all, delete-orphan")
     user_certifications = relationship("UserCertification", back_populates="user", cascade="all, delete-orphan")
 

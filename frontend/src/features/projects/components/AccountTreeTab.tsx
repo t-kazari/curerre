@@ -36,6 +36,7 @@ interface AccountTreeTabProps {
   onEditAccount: (acc: AccountItem) => void;
   onDeleteAccount: (acc: AccountItem) => void;
   onNewProjectForAccount: (accountId: number) => void;
+  onOpenMatching: (project: ProjectItem) => void;
   onAddAssignment: (project: ProjectItem) => void;
   onEditProject: (project: ProjectItem) => void;
   onDeleteProject: (project: ProjectItem) => void;
@@ -58,6 +59,7 @@ export function AccountTreeTab({
   onEditAccount,
   onDeleteAccount,
   onNewProjectForAccount,
+  onOpenMatching,
   onAddAssignment,
   onEditProject,
   onDeleteProject,
@@ -292,6 +294,7 @@ export function AccountTreeTab({
                             showAccountBadge={false}
                             isExpanded={Boolean(expandedProjects[proj.id])}
                             onToggleExpand={() => onToggleProjectExpanded(proj.id)}
+                            onOpenMatching={onOpenMatching}
                             onAddAssignment={onAddAssignment}
                             onEditProject={onEditProject}
                             onDeleteProject={onDeleteProject}

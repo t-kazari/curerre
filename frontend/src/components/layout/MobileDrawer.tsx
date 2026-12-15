@@ -30,7 +30,7 @@ export default function MobileDrawer({
   if (!isOpen) return null;
 
   return (
-    <div className="lg:hidden border-t border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0b0f17] shadow-lg">
+    <div className="xl:hidden border-t border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0b0f17] shadow-lg">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 space-y-4">
         {/* メインナビ */}
         <div className="space-y-1">

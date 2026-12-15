@@ -44,6 +44,8 @@ export interface CareerProjectItem {
   team_size?: string | null;
   phases: string[];
   duration_months?: number | null;
+  duration_label?: string;
+  source_assignment_id?: number | null;
 }
 
 export interface CareerCurrereSkillCandidate {
@@ -94,7 +96,48 @@ export interface CareerSheetUpdatePayload {
     role_name?: string | null;
     team_size?: string | null;
     phases: string[];
+    source_assignment_id?: number | null;
   }>;
+}
+
+export type CareerSyncStatus = "new" | "outdated" | "synced";
+
+export interface CareerSyncAssignmentPreview {
+  assignment_id: number;
+  project_id: number;
+  project_name: string;
+  assignment_status: string;
+  status: CareerSyncStatus;
+  existing_history_id: number | null;
+  changed_fields: string[];
+  proposed: CareerProjectItem;
+}
+
+export interface CareerSyncSuggestedSkill {
+  skill_id: number;
+  skill_name: string;
+  category_name: string;
+  currere_level: number | null;
+  suggested_experience_years: number;
+  source_project_names: string[];
+}
+
+export interface CareerSyncPreviewResponse {
+  user_id: number;
+  new_count: number;
+  outdated_count: number;
+  synced_count: number;
+  assignments: CareerSyncAssignmentPreview[];
+  suggested_skills: CareerSyncSuggestedSkill[];
+}
+
+export interface CareerSyncAssignmentsPayload {
+  assignment_ids?: number[] | null;
+  sync_skills?: boolean;
+}
+
+export interface CareerPrDraftResponse {
+  draft_text: string;
 }
 
 export async function fetchCareerSheetApi(
@@ -130,4 +173,34 @@ export async function exportCareerSheetApi(
   if (viewerId) params.set("viewer_id", String(viewerId));
   const fallback = `career_sheet_${userId}.${format}`;
   await downloadFile(`/api/users/${userId}/career-sheet/export?${params.toString()}`, fallback);
+}
+
+export async function fetchCareerSyncPreviewApi(
+  userId: number,
+  viewerId?: number
+): Promise<CareerSyncPreviewResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<CareerSyncPreviewResponse>(`/api/users/${userId}/career-sheet/sync-preview${query}`);
+}
+
+export async function syncCareerAssignmentsApi(
+  userId: number,
+  payload: CareerSyncAssignmentsPayload = {},
+  viewerId?: number
+): Promise<CareerSheetResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<CareerSheetResponse>(`/api/users/${userId}/career-sheet/sync-assignments${query}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function generateCareerPrDraftApi(
+  userId: number,
+  viewerId?: number
+): Promise<CareerPrDraftResponse> {
+  const query = viewerId ? `?viewer_id=${viewerId}` : "";
+  return request<CareerPrDraftResponse>(`/api/users/${userId}/career-sheet/generate-pr-draft${query}`, {
+    method: "POST",
+  });
 }

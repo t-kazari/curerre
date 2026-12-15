@@ -53,6 +53,8 @@ def _build_project_skill_items(project: models.Project) -> List[schemas.ProjectS
                     skill_id=ps.skill.id,
                     skill_name=ps.skill.name,
                     category_name=ps.skill.category.name if ps.skill.category else "",
+                    required_level=ps.required_level if ps.required_level is not None else 1,
+                    is_mandatory=bool(True if ps.is_mandatory is None else ps.is_mandatory),
                 )
             )
     items.sort(key=lambda x: x.skill_id)
@@ -429,25 +431,40 @@ def delete_account(
     return {"message": f"アカウント「{title}」を削除しました。"}
 
 
-def _sync_project_skills(db: Session, project_id: int, skill_ids: List[int]):
+def _sync_project_skills(
+    db: Session,
+    project_id: int,
+    skill_ids: Optional[List[int]] = None,
+    skill_requirements: Optional[List[schemas.ProjectSkillRequirementInput]] = None,
+):
     db.query(models.ProjectSkill).filter(models.ProjectSkill.project_id == project_id).delete(
         synchronize_session=False
     )
-    unique_ids = []
-    seen = set()
-    for sid in skill_ids or []:
-        if sid not in seen:
-            seen.add(sid)
-            unique_ids.append(sid)
-    if not unique_ids:
+    req_map: Dict[int, tuple[int, bool]] = {}
+    if skill_requirements is not None:
+        for req in skill_requirements:
+            req_map[req.skill_id] = (max(1, min(5, int(req.required_level))), bool(req.is_mandatory))
+    else:
+        for sid in skill_ids or []:
+            if sid not in req_map:
+                req_map[sid] = (1, True)
+
+    if not req_map:
         return
     valid_skills = {
         s.id
-        for s in db.query(models.Skill.id).filter(models.Skill.id.in_(unique_ids)).all()
+        for s in db.query(models.Skill.id).filter(models.Skill.id.in_(list(req_map.keys()))).all()
     }
-    for sid in unique_ids:
+    for sid, (req_lvl, is_mand) in req_map.items():
         if sid in valid_skills:
-            db.add(models.ProjectSkill(project_id=project_id, skill_id=sid))
+            db.add(
+                models.ProjectSkill(
+                    project_id=project_id,
+                    skill_id=sid,
+                    required_level=req_lvl,
+                    is_mandatory=is_mand,
+                )
+            )
 
 
 def _query_project_with_relations(db: Session, project_id: int) -> Optional[models.Project]:
@@ -784,7 +801,12 @@ def create_project(db: Session, data: schemas.ProjectCreate, viewer: models.User
     )
     db.add(project)
     db.flush()
-    _sync_project_skills(db, project.id, data.skill_ids)
+    _sync_project_skills(
+        db,
+        project.id,
+        skill_ids=data.skill_ids,
+        skill_requirements=data.skill_requirements,
+    )
 
     record_audit_log(
         db,
@@ -855,8 +877,10 @@ def update_project(db: Session, project_id: int, data: schemas.ProjectUpdate, vi
         project.description = (data.description or "").strip() or None
     if "internal_notes" in fields_set:
         project.internal_notes = (data.internal_notes or "").strip() or None
-    if "skill_ids" in fields_set and data.skill_ids is not None:
-        _sync_project_skills(db, project.id, data.skill_ids)
+    if "skill_requirements" in fields_set and data.skill_requirements is not None:
+        _sync_project_skills(db, project.id, skill_requirements=data.skill_requirements)
+    elif "skill_ids" in fields_set and data.skill_ids is not None:
+        _sync_project_skills(db, project.id, skill_ids=data.skill_ids)
 
     record_audit_log(
         db,
@@ -1115,13 +1139,16 @@ def import_assignment_to_career_sheet(
     assignment_id: int,
     viewer: models.User,
 ) -> schemas.ProjectHistoryResponse:
-    """参画案件を業務経歴書へワンクリック取り込み（顧客実名は守秘義務のため絶対に含めない）"""
+    """参画案件を業務経歴書へワンクリック Upsert 取り込み（顧客実名は守秘義務のため絶対に含めない）"""
+    from app.services import career as career_service
+
     if not check_career_sheet_edit_permission(db, target_user_id=target_user_id, viewer_user_id=viewer.id, viewer=viewer):
         raise HTTPException(status_code=403, detail="このユーザーの業務経歴書を編集する権限がありません。")
 
     assignment = (
         db.query(models.ProjectAssignment)
         .options(
+            joinedload(models.ProjectAssignment.project).joinedload(models.Project.account),
             joinedload(models.ProjectAssignment.project)
             .joinedload(models.Project.project_skills)
             .joinedload(models.ProjectSkill.skill),
@@ -1137,54 +1164,12 @@ def import_assignment_to_career_sheet(
     if not assignment or not assignment.project:
         raise HTTPException(status_code=404, detail="取り込み対象の参画プロジェクトが見つかりません。")
 
-    proj = assignment.project
-    start_ym = assignment.start_date.strftime("%Y-%m")
-    end_ym = assignment.end_date.strftime("%Y-%m") if (assignment.end_date and assignment.status == "ended") else None
-
-    # スキル＋自由技術を重複なしで結合
-    tech_tokens: List[str] = []
-    seen_tech = set()
-    for ps in proj.project_skills or []:
-        if ps.skill and ps.skill.name and ps.skill.name not in seen_tech:
-            seen_tech.add(ps.skill.name)
-            tech_tokens.append(ps.skill.name)
-    for ct in _parse_json_str_list(proj.custom_technologies):
-        if ct not in seen_tech:
-            seen_tech.add(ct)
-            tech_tokens.append(ct)
-    languages_tools = ", ".join(tech_tokens) if tech_tokens else None
-
-    summary_parts = [s for s in [(proj.description or "").strip(), (assignment.work_memo or "").strip()] if s]
-    project_summary = "\n".join(summary_parts) if summary_parts else f"{proj.name} の開発・運用業務を担当。"
-
-    active_member_count = len({a.user_id for a in (proj.assignments or []) if a.status == "active"})
-    team_size = f"{active_member_count}名" if active_member_count > 0 else None
-
-    # 先頭へ追加するため既存の sort_order を後ろへずらす
-    existing_histories = (
-        db.query(models.UserProjectHistory)
-        .filter(models.UserProjectHistory.user_id == target_user_id)
-        .all()
+    history_row, created = career_service.upsert_assignment_history_no_commit(
+        db,
+        target_user_id=target_user_id,
+        assignment=assignment,
+        shift_existing=True,
     )
-    for eh in existing_histories:
-        eh.sort_order = (eh.sort_order or 0) + 1
-
-    new_history = models.UserProjectHistory(
-        user_id=target_user_id,
-        sort_order=0,
-        start_ym=start_ym,
-        end_ym=end_ym,
-        industry=(proj.industry or "").strip() or None,
-        project_title=proj.name,
-        project_summary=project_summary,
-        environment=(proj.environment or "").strip() or None,
-        languages_tools=languages_tools,
-        role_name=(assignment.role_name or "").strip() or None,
-        team_size=team_size,
-        phases=_serialize_phases(_parse_phases(assignment.phases)),
-    )
-    db.add(new_history)
-    db.flush()
 
     record_audit_log(
         db,
@@ -1192,25 +1177,287 @@ def import_assignment_to_career_sheet(
         action="IMPORT_ASSIGNMENT_TO_CAREER",
         target_entity="career_sheet",
         target_id=target_user_id,
-        details=f"Imported assignment {assignment.id} (project {proj.id}) to career sheet (client_name excluded)",
+        details=(
+            f"{'Imported' if created else 'Updated'} assignment {assignment.id} "
+            f"(project {assignment.project_id}) to career sheet (client_name excluded)"
+        ),
     )
     db.commit()
-    db.refresh(new_history)
+    db.refresh(history_row)
 
-    dur_months = calculate_months_inclusive(new_history.start_ym, new_history.end_ym) or 0
+    dur_months = calculate_months_inclusive(history_row.start_ym, history_row.end_ym) or 0
     return schemas.ProjectHistoryResponse(
-        id=new_history.id,
-        sort_order=new_history.sort_order,
-        start_ym=new_history.start_ym,
-        end_ym=new_history.end_ym,
-        industry=new_history.industry,
-        project_title=new_history.project_title,
-        project_summary=new_history.project_summary,
-        environment=new_history.environment,
-        languages_tools=new_history.languages_tools,
-        role_name=new_history.role_name,
-        team_size=new_history.team_size,
-        phases=_parse_phases(new_history.phases),
+        id=history_row.id,
+        sort_order=history_row.sort_order,
+        start_ym=history_row.start_ym,
+        end_ym=history_row.end_ym,
+        industry=history_row.industry,
+        project_title=history_row.project_title,
+        project_summary=history_row.project_summary,
+        environment=history_row.environment,
+        languages_tools=history_row.languages_tools,
+        role_name=history_row.role_name,
+        team_size=history_row.team_size,
+        phases=_parse_phases(history_row.phases),
+        source_assignment_id=history_row.source_assignment_id,
         duration_months=dur_months,
         duration_label=format_duration_ja(dur_months),
+    )
+
+
+def _candidate_matches_availability(summary: schemas.UserAssignmentSummary, availability: str) -> bool:
+    if availability == "bench":
+        return summary.availability_status == "bench"
+    if availability == "partial":
+        return summary.availability_status == "partial"
+    if availability == "available":
+        return summary.availability_status in ("bench", "partial")
+    if availability == "full":
+        return summary.availability_status == "full"
+    if availability == "overloaded":
+        return summary.availability_status == "overloaded"
+    if availability == "releasing_soon":
+        return bool(summary.is_releasing_soon)
+    return True
+
+
+def get_project_candidates(
+    db: Session,
+    project_id: int,
+    viewer: models.User,
+    min_score: Optional[int] = None,
+    availability: Optional[str] = None,
+    include_assigned: bool = False,
+    limit: int = 20,
+) -> schemas.ProjectCandidatesResponse:
+    """案件の要件スキル・稼働空き状況・資格/経歴に基づき有効社員をスコアリングして候補者を返却"""
+    _require_project_manager(viewer)
+    project = _query_project_with_relations(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="指定された現場・案件が見つかりません。")
+
+    assigned_user_ids = {
+        a.user_id for a in (project.assignments or []) if a.status in ("active", "planned")
+    }
+
+    active_users = (
+        db.query(models.User)
+        .options(
+            selectinload(models.User.user_skills),
+            selectinload(models.User.career_skills),
+            selectinload(models.User.career_profile),
+            selectinload(models.User.user_certifications).joinedload(models.UserCertification.certification),
+            selectinload(models.User.project_histories),
+        )
+        .filter(models.User.is_active == True)
+        .order_by(models.User.id.asc())
+        .all()
+    )
+
+    summaries = build_all_user_assignment_summaries(db, include_importance=True)
+
+    # ギャップスキル連動用の公開コースを事前ロード
+    published_courses = (
+        db.query(models.Course)
+        .options(joinedload(models.Course.skill))
+        .filter(models.Course.is_published == True, models.Course.is_archived == False)
+        .order_by(models.Course.sort_order.asc(), models.Course.id.asc())
+        .all()
+    )
+    courses_by_skill: Dict[int, List[schemas.CandidateRecommendedCourse]] = {}
+    for c in published_courses:
+        if c.skill_id is None:
+            continue
+        courses_by_skill.setdefault(c.skill_id, []).append(
+            schemas.CandidateRecommendedCourse(
+                id=c.id,
+                title=c.title,
+                skill_id=c.skill_id,
+                skill_name=c.skill.name if c.skill else None,
+                difficulty_level=c.difficulty_level,
+                estimated_minutes=c.estimated_minutes,
+            )
+        )
+
+    mandatory_reqs = [
+        ps for ps in (project.project_skills or []) if ps.skill and (ps.is_mandatory is not False)
+    ]
+    preferred_reqs = [
+        ps for ps in (project.project_skills or []) if ps.skill and ps.is_mandatory is False
+    ]
+
+    candidates: List[schemas.ProjectCandidateItem] = []
+    for u in active_users:
+        is_already_assigned = u.id in assigned_user_ids
+        if not include_assigned and is_already_assigned:
+            continue
+
+        summary = summaries.get(u.id, schemas.UserAssignmentSummary())
+        if availability and not _candidate_matches_availability(summary, availability.strip()):
+            continue
+
+        user_skills_map = {us.skill_id: us for us in u.user_skills}
+        career_skill_ids = {cs.skill_id for cs in u.career_skills if cs.skill_id is not None}
+
+        matched_skills: List[schemas.CandidateSkillMatchItem] = []
+        gap_skills: List[schemas.CandidateSkillMatchItem] = []
+
+        def _eval_skill_reqs(reqs: List[models.ProjectSkill]) -> tuple[float, int]:
+            if not reqs:
+                return (1.0, 0)
+            ratios: List[float] = []
+            matched_cnt = 0
+            for ps in reqs:
+                sk = ps.skill
+                req_lvl = max(1, min(5, ps.required_level if ps.required_level is not None else 1))
+                is_mand = bool(True if ps.is_mandatory is None else ps.is_mandatory)
+                us = user_skills_map.get(ps.skill_id)
+                curr_lvl = us.level if us else 1
+                total_pt = us.total_point if us else 0
+                has_evidence = (curr_lvl > 1) or (total_pt > 0) or (ps.skill_id in career_skill_ids)
+                is_matched = (curr_lvl >= req_lvl) if req_lvl >= 2 else has_evidence
+
+                if is_matched:
+                    ratios.append(1.0)
+                    matched_cnt += 1
+                    matched_skills.append(
+                        schemas.CandidateSkillMatchItem(
+                            skill_id=sk.id,
+                            skill_name=sk.name,
+                            category_name=sk.category.name if sk.category else "",
+                            required_level=req_lvl,
+                            current_level=curr_lvl,
+                            is_mandatory=is_mand,
+                            gap=0,
+                        )
+                    )
+                else:
+                    gap_val = max(1, req_lvl - curr_lvl) if req_lvl >= 2 else 1
+                    gap_skills.append(
+                        schemas.CandidateSkillMatchItem(
+                            skill_id=sk.id,
+                            skill_name=sk.name,
+                            category_name=sk.category.name if sk.category else "",
+                            required_level=req_lvl,
+                            current_level=curr_lvl,
+                            is_mandatory=is_mand,
+                            gap=gap_val,
+                        )
+                    )
+                    if curr_lvl > 1 and req_lvl >= 2:
+                        ratios.append(0.4 * ((curr_lvl - 1) / max(1, req_lvl - 1)))
+                    elif has_evidence and req_lvl >= 2:
+                        ratios.append(0.2)
+                    else:
+                        ratios.append(0.0)
+            return (sum(ratios) / len(reqs), matched_cnt)
+
+        m_ratio, m_matched_cnt = _eval_skill_reqs(mandatory_reqs)
+        p_ratio, p_matched_cnt = _eval_skill_reqs(preferred_reqs)
+
+        mandatory_score = int(round(50.0 * m_ratio))
+        preferred_score = int(round(20.0 * p_ratio))
+
+        if summary.availability_status == "bench":
+            availability_score = 25
+        elif summary.availability_status == "partial":
+            free_pct = max(0, 100 - summary.total_allocation_pct)
+            availability_score = min(
+                25,
+                10 + int(round(15.0 * (free_pct / 100.0))) + (4 if summary.is_releasing_soon else 0),
+            )
+        elif summary.availability_status == "full" and summary.is_releasing_soon:
+            availability_score = 10
+        else:
+            availability_score = 0
+
+        cert_count = sum(1 for uc in u.user_certifications if uc.certification is not None)
+        history_count = len(u.project_histories)
+        has_self_pr = bool(u.career_profile and (u.career_profile.self_pr or "").strip())
+        profile_score = min(
+            5,
+            (2 if cert_count >= 1 else 0) + (1 if has_self_pr else 0) + (2 if history_count >= 1 else 0),
+        )
+
+        total_score = min(
+            100,
+            max(0, mandatory_score + preferred_score + availability_score + profile_score),
+        )
+        if min_score is not None and total_score < min_score:
+            continue
+
+        matched_skills.sort(key=lambda s: (0 if s.is_mandatory else 1, -s.current_level, s.skill_id))
+        gap_skills.sort(key=lambda s: (0 if s.is_mandatory else 1, -s.gap, -s.required_level, s.skill_id))
+
+        recommended_courses: List[schemas.CandidateRecommendedCourse] = []
+        seen_course_ids = set()
+        for gs in gap_skills:
+            for cb in courses_by_skill.get(gs.skill_id, []):
+                if cb.id not in seen_course_ids:
+                    seen_course_ids.add(cb.id)
+                    recommended_courses.append(cb)
+                    if len(recommended_courses) >= 3:
+                        break
+            if len(recommended_courses) >= 3:
+                break
+
+        reasons: List[str] = []
+        if mandatory_reqs:
+            reasons.append(f"必須スキル {m_matched_cnt}/{len(mandatory_reqs)}件充足")
+        if preferred_reqs:
+            reasons.append(f"歓迎スキル {p_matched_cnt}/{len(preferred_reqs)}件充足")
+        if summary.availability_status == "bench":
+            reasons.append("現在アサインなし（即稼働可能）")
+        elif summary.availability_status == "partial":
+            reasons.append(f"稼働余力あり（現在 {summary.total_allocation_pct}%）")
+        elif summary.is_releasing_soon and summary.nearest_release_date:
+            reasons.append(f"リリース予定あり（{summary.nearest_release_date.strftime('%Y/%m/%d')}）")
+        else:
+            reasons.append(f"現在稼働 {summary.total_allocation_pct}%")
+        if cert_count > 0 or history_count > 0:
+            reasons.append(f"資格 {cert_count}件 / 経歴明細 {history_count}件")
+
+        candidates.append(
+            schemas.ProjectCandidateItem(
+                user_id=u.id,
+                user_name=u.name,
+                email=u.email,
+                department=u.department,
+                role=u.role,
+                score=total_score,
+                score_breakdown=schemas.ProjectCandidateScoreBreakdown(
+                    mandatory_skill_score=mandatory_score,
+                    preferred_skill_score=preferred_score,
+                    availability_score=availability_score,
+                    profile_score=profile_score,
+                ),
+                availability_status=summary.availability_status,
+                total_allocation_pct=summary.total_allocation_pct,
+                nearest_release_date=summary.nearest_release_date,
+                is_releasing_soon=summary.is_releasing_soon,
+                is_already_assigned=is_already_assigned,
+                matched_skills=matched_skills,
+                gap_skills=gap_skills,
+                recommended_courses=recommended_courses,
+                reasons=reasons,
+                certification_count=cert_count,
+                career_history_count=history_count,
+            )
+        )
+
+    candidates.sort(
+        key=lambda c: (
+            -c.score,
+            -c.score_breakdown.mandatory_skill_score,
+            -c.score_breakdown.availability_score,
+            c.total_allocation_pct,
+            c.user_id,
+        )
+    )
+    total_candidates = len(candidates)
+    return schemas.ProjectCandidatesResponse(
+        project_id=project.id,
+        project_name=project.name,
+        total_candidates=total_candidates,
+        candidates=candidates[:limit],
     )

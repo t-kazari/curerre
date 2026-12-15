@@ -1,18 +1,54 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import {
+  MasterOptionItem,
   MemberUtilizationSummary,
   ProjectAssignmentItem,
   ProjectItem,
   createProjectAssignmentApi,
+  fetchMasterOptions,
   updateProjectAssignmentApi,
 } from "@/lib/api";
 import {
   ASSIGNMENT_STATUS_META,
   CONTRACT_TYPE_META,
-  PROJECT_PHASES,
+  PROJECT_PHASE_GROUPS,
 } from "./projectConstants";
+
+interface PhaseGroupView {
+  key: string;
+  label: string;
+  phases: string[];
+}
+
+function buildPhaseGroups(options: MasterOptionItem[]): PhaseGroupView[] {
+  if (options.length === 0) {
+    return PROJECT_PHASE_GROUPS.map((g) => ({
+      key: g.key,
+      label: g.label,
+      phases: [...g.phases],
+    }));
+  }
+  const grouped = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const opt of options) {
+    if (!opt.label || seen.has(opt.label)) continue;
+    seen.add(opt.label);
+    const groupLabel = opt.group_name?.trim() || "その他";
+    const list = grouped.get(groupLabel);
+    if (list) {
+      list.push(opt.label);
+    } else {
+      grouped.set(groupLabel, [opt.label]);
+    }
+  }
+  return Array.from(grouped.entries()).map(([label, list]) => ({
+    key: label,
+    label,
+    phases: list,
+  }));
+}
 import { X, AlertTriangle, AlertCircle, UserPlus, Save } from "lucide-react";
 
 interface AssignmentFormModalProps {
@@ -75,7 +111,7 @@ function AssignmentFormModalInner({
   );
   const [roleName, setRoleName] = useState(() => initialAssignment?.role_name || "");
   const [phases, setPhases] = useState<string[]>(() =>
-    initialAssignment ? initialAssignment.phases || [] : ["製造", "テスト"]
+    initialAssignment ? initialAssignment.phases || [] : []
   );
   const [startDate, setStartDate] = useState(() =>
     initialAssignment
@@ -103,6 +139,39 @@ function AssignmentFormModalInner({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [phaseOptions, setPhaseOptions] = useState<MasterOptionItem[]>([]);
+  const [roleOptions, setRoleOptions] = useState<MasterOptionItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.allSettled([
+      fetchMasterOptions("project_phase"),
+      fetchMasterOptions("project_role"),
+    ]).then(([phaseRes, roleRes]) => {
+      if (cancelled) return;
+      if (phaseRes.status === "fulfilled") setPhaseOptions(phaseRes.value);
+      if (roleRes.status === "fulfilled") setRoleOptions(roleRes.value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const phaseGroups = useMemo(() => buildPhaseGroups(phaseOptions), [phaseOptions]);
+  const knownPhases = useMemo(
+    () => new Set(phaseGroups.flatMap((g) => g.phases)),
+    [phaseGroups]
+  );
+  const extraSelectedPhases = useMemo(
+    () => phases.filter((ph) => !knownPhases.has(ph)),
+    [phases, knownPhases]
+  );
+  const roleSuggestions = useMemo(() => {
+    const labels = new Set(roleOptions.map((o) => o.label).filter(Boolean));
+    const current = roleName.trim();
+    if (current) labels.add(current);
+    return Array.from(labels);
+  }, [roleOptions, roleName]);
 
   const selectedMember = useMemo(
     () => memberUtilizations.find((m) => String(m.user_id) === userId) || null,
@@ -332,37 +401,71 @@ function AssignmentFormModalInner({
               </label>
               <input
                 type="text"
+                list="assignment-role-options"
                 value={roleName}
                 onChange={(e) => setRoleName(e.target.value)}
-                placeholder="例: SE / サブリーダー / PM"
+                placeholder="例: SE / PM / 営業担当 / 企画推進"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               />
+              <datalist id="assignment-role-options">
+                {roleSuggestions.map((label) => (
+                  <option key={label} value={label} />
+                ))}
+              </datalist>
             </div>
           </div>
 
           {/* 担当フェーズ */}
           <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-2">
               担当フェーズ（複数選択可）
             </label>
-            <div className="flex flex-wrap gap-1.5">
-              {PROJECT_PHASES.map((ph) => {
-                const active = phases.includes(ph);
-                return (
-                  <button
-                    key={ph}
-                    type="button"
-                    onClick={() => togglePhase(ph)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ${
-                      active
-                        ? "bg-indigo-600 text-white border-indigo-600"
-                        : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
-                    }`}
-                  >
-                    {ph}
-                  </button>
-                );
-              })}
+            <div className="space-y-2.5">
+              {phaseGroups.map((group) => (
+                <div key={group.key}>
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                    {group.label}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {group.phases.map((ph) => {
+                      const active = phases.includes(ph);
+                      return (
+                        <button
+                          key={ph}
+                          type="button"
+                          onClick={() => togglePhase(ph)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all cursor-pointer ${
+                            active
+                              ? "bg-indigo-600 text-white border-indigo-600"
+                              : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
+                          }`}
+                        >
+                          {ph}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              {extraSelectedPhases.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                    その他・既存設定
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {extraSelectedPhases.map((ph) => (
+                      <button
+                        key={ph}
+                        type="button"
+                        onClick={() => togglePhase(ph)}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all cursor-pointer bg-indigo-600 text-white border-indigo-600"
+                      >
+                        {ph}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

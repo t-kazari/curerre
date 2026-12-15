@@ -302,7 +302,7 @@ export function useKnowledgePage() {
     try {
       await navigator.clipboard.writeText(code);
       setCopiedSnippetId(snippetId);
-      showToast("コードをクリップボードにコピーしました！", "success");
+      showToast("クリップボードにコピーしました！", "success");
       window.setTimeout(() => setCopiedSnippetId(null), 2000);
     } catch {
       showToast("コピーに失敗しました", "error");
@@ -321,7 +321,15 @@ export function useKnowledgePage() {
           filename:
             snipFilename.trim() ||
             `snippet.${
-              snipLang === "python" ? "py" : snipLang === "sql" ? "sql" : "ts"
+              snipLang === "python"
+                ? "py"
+                : snipLang === "sql"
+                ? "sql"
+                : snipLang === "markdown"
+                ? "md"
+                : snipLang === "text"
+                ? "txt"
+                : "ts"
             }`,
           language: snipLang,
           code_content: snipCode,
@@ -329,7 +337,7 @@ export function useKnowledgePage() {
         },
         currentUser.id
       );
-      showToast("コードスニペットを登録しました！", "success");
+      showToast("スニペット・テンプレートを登録しました！", "success");
       setIsSnippetModalOpen(false);
       setSnipTitle("");
       setSnipDesc("");
@@ -354,7 +362,7 @@ export function useKnowledgePage() {
     setDeletingSnippet(true);
     try {
       await deleteCodeSnippet(deleteTargetSnippetId, currentUser.id);
-      showToast("スニペットを削除しました", "info");
+      showToast("スニペット・テンプレートを削除しました", "info");
       setSnippets((prev) => prev.filter((s) => s.id !== deleteTargetSnippetId));
       setTotalSnippetsCount((prev) => Math.max(0, prev - 1));
       setDeleteTargetSnippetId(null);

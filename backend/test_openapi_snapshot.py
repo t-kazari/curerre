@@ -1,5 +1,5 @@
 """
-OpenAPI ルート / MCP 16ルート / SQLAlchemy 44テーブル スナップショット回帰テスト（BE-0）
+OpenAPI ルート / MCP 16ルート / SQLAlchemy 49テーブル スナップショット回帰テスト（BE-0）
 リファクタリング前後で公開 API 契約・DB スキーマ・後方互換エクスポートが一切壊れていないことを保証する。
 """
 
@@ -14,7 +14,35 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("POST", "/api/accounts"),
     ("DELETE", "/api/accounts/{account_id}"),
     ("PUT", "/api/accounts/{account_id}"),
+    ("GET", "/api/admin/audit-logs"),
+    ("GET", "/api/admin/audit-logs/export-csv"),
     ("GET", "/api/admin/drafts"),
+    ("GET", "/api/admin/masters/certifications"),
+    ("POST", "/api/admin/masters/certifications"),
+    ("DELETE", "/api/admin/masters/certifications/{cert_id}"),
+    ("PUT", "/api/admin/masters/certifications/{cert_id}"),
+    ("GET", "/api/admin/masters/departments"),
+    ("POST", "/api/admin/masters/departments"),
+    ("DELETE", "/api/admin/masters/departments/{dept_id}"),
+    ("PUT", "/api/admin/masters/departments/{dept_id}"),
+    ("GET", "/api/admin/masters/options"),
+    ("POST", "/api/admin/masters/options"),
+    ("DELETE", "/api/admin/masters/options/{option_id}"),
+    ("PUT", "/api/admin/masters/options/{option_id}"),
+    ("GET", "/api/admin/masters/study-groups"),
+    ("DELETE", "/api/admin/masters/study-groups/{group_id}"),
+    ("PUT", "/api/admin/masters/study-groups/{group_id}"),
+    ("GET", "/api/admin/masters/tracks"),
+    ("POST", "/api/admin/masters/tracks"),
+    ("DELETE", "/api/admin/masters/tracks/{track_id}"),
+    ("PUT", "/api/admin/masters/tracks/{track_id}"),
+    ("PUT", "/api/admin/masters/tracks/{track_id}/courses"),
+    ("GET", "/api/admin/users"),
+    ("POST", "/api/admin/users"),
+    ("PUT", "/api/admin/users/{user_id}"),
+    ("POST", "/api/admin/users/{user_id}/deactivate"),
+    ("POST", "/api/admin/users/{user_id}/reactivate"),
+    ("POST", "/api/admin/users/{user_id}/reset-password"),
     ("GET", "/api/analytics/dashboard"),
     ("GET", "/api/analytics/summary"),
     ("GET", "/api/articles"),
@@ -32,6 +60,7 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("GET", "/api/auth/me"),
     ("GET", "/api/bookmarks"),
     ("POST", "/api/bookmarks/toggle"),
+    ("POST", "/api/career-sheets/export-bundle"),
     ("GET", "/api/certifications"),
     ("POST", "/api/cms/courses"),
     ("DELETE", "/api/cms/courses/{course_id}"),
@@ -66,9 +95,23 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("GET", "/api/courses/{course_id}"),
     ("GET", "/api/courses/{course_id}/quiz"),
     ("POST", "/api/courses/{course_id}/quiz/submit"),
+    ("GET", "/api/growth/accessible-members"),
+    ("GET", "/api/growth/goals"),
+    ("POST", "/api/growth/goals"),
+    ("DELETE", "/api/growth/goals/{goal_id}"),
+    ("PUT", "/api/growth/goals/{goal_id}"),
+    ("GET", "/api/growth/members/{user_id}/summary"),
+    ("GET", "/api/growth/one-on-ones"),
+    ("POST", "/api/growth/one-on-ones"),
+    ("DELETE", "/api/growth/one-on-ones/{log_id}"),
+    ("PUT", "/api/growth/one-on-ones/{log_id}"),
+    ("GET", "/api/growth/skill-endorsements"),
+    ("POST", "/api/growth/skill-endorsements"),
+    ("POST", "/api/growth/skill-endorsements/{request_id}/review"),
     ("GET", "/api/job-types"),
     ("GET", "/api/lessons/{lesson_id}"),
     ("POST", "/api/lessons/{lesson_id}/complete"),
+    ("GET", "/api/masters/options"),
     ("GET", "/api/matrix/department-heatmap"),
     ("GET", "/api/matrix/export-csv"),
     ("GET", "/api/matrix/skills"),
@@ -105,6 +148,7 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("GET", "/api/projects/{project_id}"),
     ("PUT", "/api/projects/{project_id}"),
     ("POST", "/api/projects/{project_id}/assignments"),
+    ("GET", "/api/projects/{project_id}/candidates"),
     ("GET", "/api/skills"),
     ("GET", "/api/skills/categories"),
     ("GET", "/api/snippets"),
@@ -129,6 +173,7 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("GET", "/api/tracks"),
     ("POST", "/api/uploads/image"),
     ("GET", "/api/users"),
+    ("GET", "/api/users/departments"),
     ("GET", "/api/users/me/next-actions"),
     ("POST", "/api/users/me/onboarding"),
     ("GET", "/api/users/{target_id}"),
@@ -136,7 +181,10 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("GET", "/api/users/{user_id}/career-sheet"),
     ("PUT", "/api/users/{user_id}/career-sheet"),
     ("GET", "/api/users/{user_id}/career-sheet/export"),
+    ("POST", "/api/users/{user_id}/career-sheet/generate-pr-draft"),
     ("POST", "/api/users/{user_id}/career-sheet/import-assignment/{assignment_id}"),
+    ("POST", "/api/users/{user_id}/career-sheet/sync-assignments"),
+    ("GET", "/api/users/{user_id}/career-sheet/sync-preview"),
     ("POST", "/api/users/{user_id}/certifications"),
     ("DELETE", "/api/users/{user_id}/certifications/{user_cert_id}"),
     ("GET", "/api/users/{user_id}/history"),
@@ -161,9 +209,9 @@ def _collect_openapi_operations() -> set[tuple[str, str]]:
 
 
 def test_openapi_routes_and_methods_snapshot():
-    """全HTTPルート（134オペレーション / 110パス）がスナップショットと完全一致すること"""
+    """全HTTPルート（182オペレーション）がスナップショットと完全一致すること"""
     actual_ops = _collect_openapi_operations()
-    assert len(EXPECTED_OPENAPI_OPERATIONS) == 134
+    assert len(EXPECTED_OPENAPI_OPERATIONS) == 182
     assert actual_ops == EXPECTED_OPENAPI_OPERATIONS, (
         f"OpenAPI差分検出: missing={EXPECTED_OPENAPI_OPERATIONS - actual_ops}, "
         f"unexpected={actual_ops - EXPECTED_OPENAPI_OPERATIONS}"
@@ -182,12 +230,12 @@ def test_mcp_tool_routes_snapshot():
         assert "publish" not in path.lower()
 
 
-def test_sqlalchemy_metadata_44_tables_and_migration_order():
-    """Base.metadata が全44テーブルを保持し migrate_sqlite_to_pg.TABLE_ORDER と完全一致すること"""
+def test_sqlalchemy_metadata_49_tables_and_migration_order():
+    """Base.metadata が全49テーブルを保持し migrate_sqlite_to_pg.TABLE_ORDER と完全一致すること"""
     metadata_tables = set(Base.metadata.tables.keys())
     expected_tables = set(TABLE_ORDER)
-    assert len(TABLE_ORDER) == 44
-    assert len(metadata_tables) == 44
+    assert len(TABLE_ORDER) == 49
+    assert len(metadata_tables) == 49
     assert metadata_tables == expected_tables
 
 
@@ -198,15 +246,20 @@ def test_backward_compatible_exports():
     assert isinstance(UPLOAD_DIR, str) and len(UPLOAD_DIR) > 0
     assert SessionLocal is not None and engine is not None and DATABASE_URL
 
-    # models パッケージからの代表クラス＆全44モデル数確認
-    assert len(models.__all__) == 44
+    # models パッケージからの代表クラス＆全49モデル数確認
+    assert len(models.__all__) == 49
     assert hasattr(models, "User")
     assert hasattr(models, "ClientAccount")
     assert hasattr(models, "Project")
     assert hasattr(models, "UserApiToken")
+    assert hasattr(models, "UserGoal")
+    assert hasattr(models, "OneOnOneLog")
+    assert hasattr(models, "SkillEndorsementRequest")
+    assert hasattr(models, "Department")
+    assert hasattr(models, "MasterOption")
 
     # schemas パッケージからの代表クラス・エイリアス・定数確認
-    assert len(schemas.__all__) == 175
+    assert len(schemas.__all__) == 238
     assert hasattr(schemas, "UserPublicProfile")
     assert schemas.SkillResponse is schemas.SkillBase
     assert schemas.SkillItemResponse is schemas.SkillItemBase
@@ -261,6 +314,8 @@ def test_seeds_backward_compatible_exports_and_utc_now():
         "seed_study_groups_and_events",
         "seed_career_sheet_data",
         "seed_projects",
+        "seed_growth_data",
+        "seed_master_data",
     ):
         assert hasattr(seeds, fn_name), f"app.seeds missing {fn_name}"
         assert getattr(seed, fn_name) is getattr(seeds, fn_name), f"app.seed.{fn_name} shim mismatch"

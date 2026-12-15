@@ -108,6 +108,28 @@ def get_project_detail_api(
     return projects_service.get_project_detail(db, project_id=project_id, viewer=current_user)
 
 
+@router.get("/api/projects/{project_id}/candidates", response_model=schemas.ProjectCandidatesResponse)
+def get_project_candidates_api(
+    project_id: int,
+    min_score: Optional[int] = Query(None, ge=0, le=100, description="最低適合スコア (0〜100)"),
+    availability: Optional[str] = Query(None, description="稼働状況フィルタ (bench/partial/available/full/overloaded/releasing_soon)"),
+    include_assigned: bool = Query(False, description="既にアサイン済みのメンバーを含めるか"),
+    limit: int = Query(20, ge=1, le=100, description="取得上限件数"),
+    current_user: models.User = Depends(_require_project_manager_roles),
+    db: Session = Depends(get_db),
+):
+    """案件の要件スキル・稼働空き状況に基づく候補者マッチング結果をスコアリング降順で取得（営業/管理職/管理者限定）"""
+    return projects_service.get_project_candidates(
+        db,
+        project_id=project_id,
+        viewer=current_user,
+        min_score=min_score,
+        availability=availability,
+        include_assigned=include_assigned,
+        limit=limit,
+    )
+
+
 @router.post("/api/projects", response_model=schemas.ProjectResponse)
 def create_project_api(
     data: schemas.ProjectCreate,

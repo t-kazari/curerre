@@ -171,7 +171,7 @@ export function ArticlesTab({
 
       <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
         <span className="text-slate-400 font-semibold shrink-0 flex items-center gap-1 mr-1">
-          <Tag className="w-3.5 h-3.5" /> スキル:
+          <Tag className="w-3.5 h-3.5" /> スキル・分野:
         </span>
         <button
           type="button"
@@ -219,7 +219,7 @@ export function ArticlesTab({
                 href="/knowledge/articles/new"
                 className="inline-flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-indigo-700 transition"
               >
-                <Plus className="w-4 h-4" /> 新規記事を執筆
+                <Plus className="w-4 h-4" /> 新規記事を作成
               </Link>
             </div>
           ) : (

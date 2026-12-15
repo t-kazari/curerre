@@ -80,6 +80,7 @@ export function EventsFilterBar({
           <option value="lt">LT・成果発表</option>
           <option value="mokumoku">もくもく自習会</option>
           <option value="cert_prep">資格対策セッション</option>
+          <option value="other">交流会・その他</option>
         </select>
 
         <select

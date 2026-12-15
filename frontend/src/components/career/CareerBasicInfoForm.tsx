@@ -1,31 +1,76 @@
 "use client";
 
-import React from "react";
-import { CareerProfileData } from "@/lib/api";
+import React, { useState } from "react";
+import { CareerProfileData, generateCareerPrDraftApi } from "@/lib/api";
+import { useToast } from "@/context/ToastContext";
+import { getErrorMessage } from "@/lib/errors";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   PREFECTURES,
   calculateAge,
   calculateMonthsInclusive,
   formatMonthsJa,
 } from "@/lib/careerCalc";
-import { User, Building2, MapPin, GraduationCap, Calendar, FileText, EyeOff } from "lucide-react";
+import {
+  User,
+  Building2,
+  MapPin,
+  GraduationCap,
+  Calendar,
+  FileText,
+  EyeOff,
+  Sparkles,
+  Loader2,
+} from "lucide-react";
 
 interface CareerBasicInfoFormProps {
   profile: CareerProfileData;
   userName: string;
+  targetUserId?: number;
+  viewerId?: number;
   onChange: (next: CareerProfileData) => void;
 }
 
 export default function CareerBasicInfoForm({
   profile,
   userName,
+  targetUserId,
+  viewerId,
   onChange,
 }: CareerBasicInfoFormProps) {
+  const { showToast } = useToast();
+  const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
+  const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
+
   const updateField = <K extends keyof CareerProfileData>(
     key: K,
     value: CareerProfileData[K]
   ) => {
     onChange({ ...profile, [key]: value });
+  };
+
+  const executeGenerateDraft = async () => {
+    if (!targetUserId) return;
+    setIsGeneratingDraft(true);
+    try {
+      const res = await generateCareerPrDraftApi(targetUserId, viewerId);
+      updateField("self_pr", res.draft_text);
+      setConfirmOverwriteOpen(false);
+      showToast("参画実績・スキルから自己PRのたたき台を作成しました", "success");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "自己PRたたき台の作成に失敗しました。"), "error");
+    } finally {
+      setIsGeneratingDraft(false);
+    }
+  };
+
+  const handleClickGenerateDraft = () => {
+    if (!targetUserId || isGeneratingDraft) return;
+    if ((profile.self_pr || "").trim().length > 0) {
+      setConfirmOverwriteOpen(true);
+      return;
+    }
+    void executeGenerateDraft();
   };
 
   const age = calculateAge(profile.birth_date);
@@ -257,7 +302,7 @@ export default function CareerBasicInfoForm({
 
       {/* 自己アピールセクション（シート1相当） */}
       <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
@@ -267,7 +312,26 @@ export default function CareerBasicInfoForm({
               得意分野・これまでの成果・チームでの立ち回り・今後の志向などを記載してください（全職種共通）。
             </p>
           </div>
-          <span className="text-xs font-mono text-slate-400 shrink-0">{selfPrLen} 文字</span>
+          <div className="flex items-center gap-2.5 self-start sm:self-center shrink-0">
+            {targetUserId && (
+              <button
+                type="button"
+                onClick={handleClickGenerateDraft}
+                disabled={isGeneratingDraft}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {isGeneratingDraft ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isGeneratingDraft ? "作成中..." : "参画実績・スキルからたたき台を作成"}
+                </span>
+              </button>
+            )}
+            <span className="text-xs font-mono text-slate-400 shrink-0">{selfPrLen} 文字</span>
+          </div>
         </div>
 
         <textarea
@@ -278,6 +342,19 @@ export default function CareerBasicInfoForm({
           className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900 p-3.5 text-xs leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
         />
       </div>
+
+      <ConfirmDialog
+        open={confirmOverwriteOpen}
+        onClose={() => {
+          if (!isGeneratingDraft) setConfirmOverwriteOpen(false);
+        }}
+        onConfirm={executeGenerateDraft}
+        variant="primary"
+        loading={isGeneratingDraft}
+        title="自己PRをたたき台で上書きしますか？"
+        description="現在入力されている自己PRの内容を、参画実績・保有スキル・資格から生成したたたき台で上書きします。"
+        confirmLabel="上書きして作成"
+      />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import type { OnboardingStatus } from "./types/common";
 export interface AuthUser {
   id: number;
   name: string;
+  name_kana?: string | null;
   email: string;
   role: string;
   department?: string | null;

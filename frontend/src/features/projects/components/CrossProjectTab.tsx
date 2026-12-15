@@ -36,6 +36,7 @@ interface CrossProjectTabProps {
   onChangeFilterSkillId: (value: string) => void;
   expandedProjects: Record<number, boolean>;
   onToggleProjectExpanded: (projectId: number) => void;
+  onOpenMatching: (project: ProjectItem) => void;
   onAddAssignment: (project: ProjectItem) => void;
   onEditProject: (project: ProjectItem) => void;
   onDeleteProject: (project: ProjectItem) => void;
@@ -64,6 +65,7 @@ export function CrossProjectTab({
   onChangeFilterSkillId,
   expandedProjects,
   onToggleProjectExpanded,
+  onOpenMatching,
   onAddAssignment,
   onEditProject,
   onDeleteProject,
@@ -173,6 +175,7 @@ export function CrossProjectTab({
               showAccountBadge
               isExpanded={Boolean(expandedProjects[proj.id])}
               onToggleExpand={() => onToggleProjectExpanded(proj.id)}
+              onOpenMatching={onOpenMatching}
               onAddAssignment={onAddAssignment}
               onEditProject={onEditProject}
               onDeleteProject={onDeleteProject}

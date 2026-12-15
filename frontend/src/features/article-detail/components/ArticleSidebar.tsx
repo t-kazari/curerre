@@ -27,6 +27,12 @@ export function ArticleSidebar({
   activeHeadingId,
   onSelectHeading,
 }: ArticleSidebarProps) {
+  const authorDepartment =
+    "author_department" in article &&
+    typeof article.author_department === "string"
+      ? article.author_department
+      : undefined;
+
   return (
     <aside className="hidden lg:block lg:col-span-4 space-y-6 sticky top-24 self-start">
       {/* 目次ウィジェット */}
@@ -84,7 +90,7 @@ export function ArticleSidebar({
                 {article.author_name}
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {article.author_job_type || "エンジニア"}
+                {article.author_job_type || authorDepartment || "メンバー"}
               </p>
             </div>
           </div>

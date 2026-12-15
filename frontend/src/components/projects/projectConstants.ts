@@ -1,3 +1,5 @@
+import { IT_PHASE_PRESETS, NON_IT_PHASE_PRESETS } from "@/lib/careerCalc";
+
 export const IMPORTANCE_META: Record<
   string,
   { label: string; shortLabel: string; badgeClass: string; desc: string }
@@ -138,16 +140,29 @@ export const AVAILABILITY_META: Record<
   },
 };
 
-export const PROJECT_PHASES = [
-  "要件定義",
-  "基本設計",
-  "詳細設計",
-  "製造",
-  "構築",
-  "テスト",
-  "運用保守",
-  "プロジェクト管理",
+export interface ProjectPhaseGroup {
+  key: "it" | "non_it";
+  label: string;
+  phases: readonly string[];
+}
+
+export const PROJECT_PHASE_GROUPS: readonly ProjectPhaseGroup[] = [
+  {
+    key: "it",
+    label: "IT・開発工程",
+    phases: IT_PHASE_PRESETS,
+  },
+  {
+    key: "non_it",
+    label: "営業・企画・バックオフィス",
+    phases: NON_IT_PHASE_PRESETS,
+  },
 ] as const;
+
+export const PROJECT_PHASES: readonly string[] = [
+  ...IT_PHASE_PRESETS,
+  ...NON_IT_PHASE_PRESETS,
+];
 
 export function formatYen(amount?: number | null): string {
   if (amount === null || amount === undefined) return "-";

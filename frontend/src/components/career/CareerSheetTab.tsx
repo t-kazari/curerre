@@ -1,21 +1,25 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   ApiError,
   CareerProfileData,
   CareerProjectItem,
   CareerSheetResponse,
   CareerSkillItem,
-  ProjectAssignmentItem,
+  CareerSyncAssignmentPreview,
+  CareerSyncPreviewResponse,
+  CareerSyncStatus,
   exportCareerSheetApi,
   fetchCareerSheetApi,
-  fetchMyProjectsApi,
-  fetchProjectDashboardApi,
+  fetchCareerSyncPreviewApi,
   importAssignmentToCareerSheetApi,
   saveCareerSheetApi,
+  syncCareerAssignmentsApi,
 } from "@/lib/api";
 import { useCurrentUser } from "@/context/UserContext";
+import { useToast } from "@/context/ToastContext";
+import { getErrorMessage } from "@/lib/errors";
 import CareerBasicInfoForm from "@/components/career/CareerBasicInfoForm";
 import CareerSkillEditor from "@/components/career/CareerSkillEditor";
 import ProjectHistoryEditor from "@/components/career/ProjectHistoryEditor";
@@ -34,9 +38,13 @@ import {
   Lock,
   Briefcase,
   Sparkles,
-  X,
+  RefreshCw,
+  Loader2,
+  RotateCcw,
+  Layers,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Modal } from "@/components/ui/Modal";
 
 interface CareerSheetTabProps {
   targetUserId: number;
@@ -45,12 +53,54 @@ interface CareerSheetTabProps {
   defaultMode?: "edit" | "preview";
 }
 
+type AutoSaveStatus = "idle" | "unsaved" | "saving" | "saved" | "error";
+
+const SYNC_STATUS_META: Record<
+  CareerSyncStatus,
+  { label: string; badgeClass: string }
+> = {
+  new: {
+    label: "新規（未取込）",
+    badgeClass:
+      "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800",
+  },
+  outdated: {
+    label: "差分あり（要更新）",
+    badgeClass:
+      "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800",
+  },
+  synced: {
+    label: "同期済み",
+    badgeClass:
+      "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
+  },
+};
+
+const ASSIGNMENT_STATUS_LABELS: Record<string, string> = {
+  active: "稼働中",
+  planned: "参画予定",
+  ended: "終了",
+};
+
+const CHANGED_FIELD_LABELS: Record<string, string> = {
+  start_ym: "開始年月",
+  end_ym: "終了年月",
+  industry: "業種・領域",
+  project_title: "案件名",
+  project_summary: "業務内容",
+  environment: "環境・DB",
+  languages_tools: "使用技術・ツール",
+  role_name: "役割",
+  phases: "担当工程",
+};
+
 export default function CareerSheetTab({
   targetUserId,
   defaultMasked = false,
   defaultMode = "edit",
 }: CareerSheetTabProps) {
   const { currentUser } = useCurrentUser();
+  const { showToast } = useToast();
 
   const [sheet, setSheet] = useState<CareerSheetResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +113,12 @@ export default function CareerSheetTab({
   const [projects, setProjects] = useState<CareerProjectItem[]>([]);
 
   const [isDirty, setIsDirty] = useState(false);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>("idle");
+  const [saveRevision, setSaveRevision] = useState(0);
+  const saveRevisionRef = useRef(0);
+  const lastAutoAttemptRevRef = useRef(0);
+  const isSavingRef = useRef(false);
+
   const [mode, setMode] = useState<"edit" | "preview">(defaultMode);
   const [masked, setMasked] = useState<boolean>(defaultMasked);
 
@@ -70,49 +126,50 @@ export default function CareerSheetTab({
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<"xlsx" | "pdf" | null>(null);
 
-  // 参画プロジェクトからのワンクリック取り込みモーダル用ステート
-  const [importModalOpen, setImportModalOpen] = useState(false);
-  const [importCandidates, setImportCandidates] = useState<ProjectAssignmentItem[]>([]);
-  const [loadingImports, setLoadingImports] = useState(false);
+  // 参画案件と差分同期モーダル用ステート
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncPreview, setSyncPreview] = useState<CareerSyncPreviewResponse | null>(null);
+  const [loadingSyncPreview, setLoadingSyncPreview] = useState(false);
+  const [selectedAssignmentIds, setSelectedAssignmentIds] = useState<number[]>([]);
+  const [syncSkills, setSyncSkills] = useState(true);
   const [importingAssignmentId, setImportingAssignmentId] = useState<number | null>(null);
+  const [isBulkSyncing, setIsBulkSyncing] = useState(false);
 
   type PendingConfirmAction =
-    | { type: "import"; assign: ProjectAssignmentItem }
+    | { type: "import"; item: CareerSyncAssignmentPreview }
+    | { type: "bulkSync"; assignmentIds: number[] | null; syncSkillsFlag: boolean }
     | { type: "export"; format: "xlsx" | "pdf" }
     | null;
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction>(null);
 
   const isOwnSheet = currentUser?.id === targetUserId;
 
-  const hydrateFromResponse = useCallback(
-    (data: CareerSheetResponse) => {
-      setSheet(data);
-      setProfile({
-        company_name: data.profile.company_name ?? "",
-        full_name: data.profile.full_name ?? data.user_name,
-        full_name_kana: data.profile.full_name_kana ?? "",
-        initial: data.profile.initial ?? "",
-        employee_code: data.profile.employee_code ?? "",
-        gender: data.profile.gender ?? "",
-        birth_date: data.profile.birth_date ?? null,
-        address_prefecture: data.profile.address_prefecture ?? "",
-        address_detail: data.profile.address_detail ?? "",
-        nearest_station: data.profile.nearest_station ?? "",
-        education: data.profile.education ?? "",
-        career_start_ym: data.profile.career_start_ym ?? null,
-        self_pr: data.profile.self_pr ?? "",
-        updated_at: data.profile.updated_at ?? null,
-      });
-      setCareerSkills(data.career_skills || []);
-      setProjects(data.projects || []);
-      setIsDirty(false);
-      // 編集権限がない場合は必ずプレビューモードへ
-      if (!data.can_edit) {
-        setMode("preview");
-      }
-    },
-    []
-  );
+  const hydrateFromResponse = useCallback((data: CareerSheetResponse) => {
+    setSheet(data);
+    setProfile({
+      company_name: data.profile.company_name ?? "",
+      full_name: data.profile.full_name ?? data.user_name,
+      full_name_kana: data.profile.full_name_kana ?? "",
+      initial: data.profile.initial ?? "",
+      employee_code: data.profile.employee_code ?? "",
+      gender: data.profile.gender ?? "",
+      birth_date: data.profile.birth_date ?? null,
+      address_prefecture: data.profile.address_prefecture ?? "",
+      address_detail: data.profile.address_detail ?? "",
+      nearest_station: data.profile.nearest_station ?? "",
+      education: data.profile.education ?? "",
+      career_start_ym: data.profile.career_start_ym ?? null,
+      self_pr: data.profile.self_pr ?? "",
+      updated_at: data.profile.updated_at ?? null,
+    });
+    setCareerSkills(data.career_skills || []);
+    setProjects(data.projects || []);
+    setIsDirty(false);
+    // 編集権限がない場合は必ずプレビューモードへ
+    if (!data.can_edit) {
+      setMode("preview");
+    }
+  }, []);
 
   const loadSheet = useCallback(async () => {
     if (!currentUser) return;
@@ -122,15 +179,14 @@ export default function CareerSheetTab({
     try {
       const data = await fetchCareerSheetApi(targetUserId, currentUser.id);
       hydrateFromResponse(data);
+      setAutoSaveStatus("idle");
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 403) {
         setForbiddenMessage(
           err.message || "このメンバーの業務経歴書を閲覧する権限がありません。"
         );
       } else {
-        const msg =
-          err instanceof Error ? err.message : "業務経歴書の読み込みに失敗しました。";
-        setError(msg);
+        setError(getErrorMessage(err, "業務経歴書の読み込みに失敗しました。"));
       }
     } finally {
       setLoading(false);
@@ -148,140 +204,301 @@ export default function CareerSheetTab({
     };
   }, [loadSheet]);
 
-  const handleOpenImportModal = async () => {
-    if (!currentUser) return;
-    setImportModalOpen(true);
-    setLoadingImports(true);
-    try {
-      if (isOwnSheet) {
-        const res = await fetchMyProjectsApi(currentUser.id);
-        setImportCandidates([
-          ...res.active_assignments,
-          ...res.planned_assignments,
-          ...res.ended_assignments,
-        ]);
-      } else {
-        const dash = await fetchProjectDashboardApi(undefined, currentUser.id);
-        const list = dash.projects.flatMap((p) =>
-          p.assignments.filter((a) => a.user_id === targetUserId)
-        );
-        setImportCandidates(list);
+  const markDirty = useCallback(() => {
+    saveRevisionRef.current += 1;
+    setSaveRevision(saveRevisionRef.current);
+    setIsDirty(true);
+    setAutoSaveStatus("unsaved");
+    setSaveSuccess(null);
+  }, []);
+
+  const validateProjects = useCallback((items: CareerProjectItem[]): string | null => {
+    for (let i = 0; i < items.length; i++) {
+      const p = items[i];
+      if (!p.start_ym?.trim()) {
+        return `業務経歴 No.${i + 1} の開始年月を入力してください。`;
       }
-    } catch (err) {
-      console.error("Failed to load assignments for import:", err);
-      setImportCandidates([]);
-    } finally {
-      setLoadingImports(false);
+      if (p.end_ym?.trim() && p.end_ym.trim() < p.start_ym.trim()) {
+        return `業務経歴 No.${i + 1} の終了年月は開始年月以降を指定してください。`;
+      }
+      if (!p.project_summary?.trim()) {
+        return `業務経歴 No.${i + 1} の業務内容を入力してください。`;
+      }
     }
+    return null;
+  }, []);
+
+  const currentUserId = currentUser?.id;
+  const canEdit = Boolean(sheet?.can_edit);
+
+  const performSave = useCallback(
+    async ({
+      isAuto,
+      revision,
+    }: {
+      isAuto: boolean;
+      revision?: number;
+    }): Promise<boolean> => {
+      if (!currentUserId || !canEdit || isSavingRef.current) return false;
+
+      const validationError = validateProjects(projects);
+      if (validationError) {
+        if (!isAuto) {
+          setError(validationError);
+          showToast(validationError, "error");
+        }
+        return false;
+      }
+
+      isSavingRef.current = true;
+      setIsSaving(true);
+      setAutoSaveStatus("saving");
+      if (!isAuto) {
+        setError(null);
+        setSaveSuccess(null);
+      }
+
+      const requestRevision = revision ?? saveRevisionRef.current;
+      lastAutoAttemptRevRef.current = requestRevision;
+
+      try {
+        const updated = await saveCareerSheetApi(
+          targetUserId,
+          {
+            profile: {
+              company_name: profile.company_name?.trim() || null,
+              full_name: profile.full_name?.trim() || null,
+              full_name_kana: profile.full_name_kana?.trim() || null,
+              initial: profile.initial?.trim() || null,
+              employee_code: profile.employee_code?.trim() || null,
+              gender: profile.gender?.trim() || null,
+              birth_date: profile.birth_date || null,
+              address_prefecture: profile.address_prefecture?.trim() || null,
+              address_detail: profile.address_detail?.trim() || null,
+              nearest_station: profile.nearest_station?.trim() || null,
+              education: profile.education?.trim() || null,
+              career_start_ym: profile.career_start_ym || null,
+              self_pr: profile.self_pr || null,
+            },
+            career_skills: careerSkills
+              .filter((s) => s.skill_name.trim())
+              .map((s, idx) => ({
+                skill_id: s.skill_id ?? null,
+                skill_name: s.skill_name.trim(),
+                category_name: s.category_name?.trim() || null,
+                experience_years: Number(s.experience_years) || 0,
+                note: s.note?.trim() || null,
+                is_visible: s.is_visible,
+                sort_order: idx,
+              })),
+            projects: projects.map((p, idx) => ({
+              sort_order: idx,
+              start_ym: p.start_ym.trim(),
+              end_ym: p.end_ym?.trim() || null,
+              industry: p.industry?.trim() || null,
+              project_title: p.project_title?.trim() || null,
+              project_summary: p.project_summary.trim(),
+              environment: p.environment?.trim() || null,
+              languages_tools: p.languages_tools?.trim() || null,
+              role_name: p.role_name?.trim() || null,
+              team_size: p.team_size?.trim() || null,
+              phases: p.phases || [],
+              source_assignment_id: p.source_assignment_id ?? null,
+            })),
+          },
+          currentUserId
+        );
+
+        if (saveRevisionRef.current === requestRevision) {
+          hydrateFromResponse(updated);
+          setAutoSaveStatus("saved");
+          setError(null);
+          if (!isAuto) {
+            setSaveSuccess("業務経歴書を保存しました。");
+            showToast("業務経歴書を保存しました", "success");
+            window.setTimeout(() => setSaveSuccess(null), 3500);
+          }
+        } else {
+          // 保存リクエスト中に追加入力があった場合は編集中ステートを維持
+          setSheet(updated);
+          setIsDirty(true);
+          setAutoSaveStatus("unsaved");
+        }
+        return true;
+      } catch (err: unknown) {
+        const msg = getErrorMessage(err, "保存に失敗しました。");
+        setError(msg);
+        setAutoSaveStatus("error");
+        showToast(isAuto ? `自動保存に失敗しました: ${msg}` : msg, "error");
+        return false;
+      } finally {
+        isSavingRef.current = false;
+        setIsSaving(false);
+      }
+    },
+    [
+      currentUserId,
+      canEdit,
+      targetUserId,
+      profile,
+      careerSkills,
+      projects,
+      validateProjects,
+      hydrateFromResponse,
+      showToast,
+    ]
+  );
+
+  // 編集モードで 2.5 秒デバウンス自動保存
+  useEffect(() => {
+    if (mode !== "edit" || !canEdit || !isDirty || saveRevision === 0) {
+      return;
+    }
+    if (lastAutoAttemptRevRef.current === saveRevision) {
+      return;
+    }
+    const timerId = window.setTimeout(() => {
+      lastAutoAttemptRevRef.current = saveRevision;
+      void performSave({ isAuto: true, revision: saveRevision });
+    }, 2500);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [mode, canEdit, isDirty, saveRevision, performSave]);
+
+  const handleSave = () => performSave({ isAuto: false });
+
+  const loadSyncPreview = useCallback(async () => {
+    if (!currentUser) return;
+    setLoadingSyncPreview(true);
+    try {
+      const res = await fetchCareerSyncPreviewApi(targetUserId, currentUser.id);
+      setSyncPreview(res);
+      setSelectedAssignmentIds(
+        res.assignments
+          .filter((item) => item.status !== "synced")
+          .map((item) => item.assignment_id)
+      );
+    } catch (err: unknown) {
+      setSyncPreview(null);
+      showToast(getErrorMessage(err, "参画案件の差分取得に失敗しました。"), "error");
+    } finally {
+      setLoadingSyncPreview(false);
+    }
+  }, [currentUser, targetUserId, showToast]);
+
+  const handleOpenSyncModal = async () => {
+    if (!currentUser) return;
+    setSyncModalOpen(true);
+    await loadSyncPreview();
   };
 
-  const executeImportAssignment = async (assign: ProjectAssignmentItem) => {
+  const executeImportAssignment = async (item: CareerSyncAssignmentPreview) => {
     if (!currentUser) return;
-    setImportingAssignmentId(assign.id);
+    setImportingAssignmentId(item.assignment_id);
     setError(null);
     try {
-      await importAssignmentToCareerSheetApi(targetUserId, assign.id, currentUser.id);
-      setImportModalOpen(false);
+      await importAssignmentToCareerSheetApi(
+        targetUserId,
+        item.assignment_id,
+        currentUser.id
+      );
       await loadSheet();
-      setSaveSuccess("参画案件を経歴書へ取り込みました（顧客実名は除外）");
-      setTimeout(() => setSaveSuccess(null), 4500);
+      await loadSyncPreview();
+      const msg =
+        item.status === "new"
+          ? `「${item.project_name}」を経歴書へ取り込みました（顧客実名は除外）`
+          : `「${item.project_name}」の差分を経歴書へ反映しました（顧客実名は除外）`;
+      setSaveSuccess(msg);
+      showToast(msg, "success");
+      window.setTimeout(() => setSaveSuccess(null), 4500);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "参画案件の取り込みに失敗しました。");
+      const msg = getErrorMessage(err, "参画案件の同期に失敗しました。");
+      setError(msg);
+      showToast(msg, "error");
     } finally {
       setImportingAssignmentId(null);
     }
   };
 
-  const handleImportAssignment = async (assign: ProjectAssignmentItem) => {
+  const executeBulkSync = async (
+    assignmentIds: number[] | null,
+    syncSkillsFlag: boolean
+  ) => {
     if (!currentUser) return;
-    if (isDirty) {
-      setPendingConfirm({ type: "import", assign });
-      return;
-    }
-    await executeImportAssignment(assign);
-  };
-
-  const handleSave = async (): Promise<boolean> => {
-    if (!currentUser || !sheet?.can_edit) return false;
-
-    // 必須項目・年月整合性のバリデーション
-    for (let i = 0; i < projects.length; i++) {
-      const p = projects[i];
-      if (!p.start_ym?.trim()) {
-        setError(`業務経歴 No.${i + 1} の開始年月を入力してください。`);
-        return false;
-      }
-      if (p.end_ym?.trim() && p.end_ym.trim() < p.start_ym.trim()) {
-        setError(`業務経歴 No.${i + 1} の終了年月は開始年月以降を指定してください。`);
-        return false;
-      }
-      if (!p.project_summary?.trim()) {
-        setError(`業務経歴 No.${i + 1} の業務内容を入力してください。`);
-        return false;
-      }
-    }
-
+    setIsBulkSyncing(true);
     setError(null);
-    setSaveSuccess(null);
-    setIsSaving(true);
     try {
-      const updated = await saveCareerSheetApi(
+      const updated = await syncCareerAssignmentsApi(
         targetUserId,
         {
-          profile: {
-            company_name: profile.company_name?.trim() || null,
-            full_name: profile.full_name?.trim() || null,
-            full_name_kana: profile.full_name_kana?.trim() || null,
-            initial: profile.initial?.trim() || null,
-            employee_code: profile.employee_code?.trim() || null,
-            gender: profile.gender?.trim() || null,
-            birth_date: profile.birth_date || null,
-            address_prefecture: profile.address_prefecture?.trim() || null,
-            address_detail: profile.address_detail?.trim() || null,
-            nearest_station: profile.nearest_station?.trim() || null,
-            education: profile.education?.trim() || null,
-            career_start_ym: profile.career_start_ym || null,
-            self_pr: profile.self_pr || null,
-          },
-          career_skills: careerSkills
-            .filter((s) => s.skill_name.trim())
-            .map((s, idx) => ({
-              skill_id: s.skill_id ?? null,
-              skill_name: s.skill_name.trim(),
-              category_name: s.category_name?.trim() || null,
-              experience_years: Number(s.experience_years) || 0,
-              note: s.note?.trim() || null,
-              is_visible: s.is_visible,
-              sort_order: idx,
-            })),
-          projects: projects.map((p, idx) => ({
-            sort_order: idx,
-            start_ym: p.start_ym.trim(),
-            end_ym: p.end_ym?.trim() || null,
-            industry: p.industry?.trim() || null,
-            project_title: p.project_title?.trim() || null,
-            project_summary: p.project_summary.trim(),
-            environment: p.environment?.trim() || null,
-            languages_tools: p.languages_tools?.trim() || null,
-            role_name: p.role_name?.trim() || null,
-            team_size: p.team_size?.trim() || null,
-            phases: p.phases || [],
-          })),
+          assignment_ids: assignmentIds,
+          sync_skills: syncSkillsFlag,
         },
         currentUser.id
       );
-
       hydrateFromResponse(updated);
-      setSaveSuccess("業務経歴書を保存しました。");
-      setTimeout(() => setSaveSuccess(null), 3500);
-      return true;
+      setAutoSaveStatus("saved");
+      setSyncModalOpen(false);
+      const msg = "参画案件とスキル候補を業務経歴書へ一括同期しました（顧客実名は除外）";
+      setSaveSuccess(msg);
+      showToast(msg, "success");
+      window.setTimeout(() => setSaveSuccess(null), 4500);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "保存に失敗しました。";
+      const msg = getErrorMessage(err, "一括同期に失敗しました。");
       setError(msg);
-      return false;
+      showToast(msg, "error");
     } finally {
-      setIsSaving(false);
+      setIsBulkSyncing(false);
     }
+  };
+
+  const handleImportAssignment = async (item: CareerSyncAssignmentPreview) => {
+    if (!currentUser) return;
+    if (isDirty) {
+      setPendingConfirm({ type: "import", item });
+      return;
+    }
+    await executeImportAssignment(item);
+  };
+
+  const handleBulkSyncSelected = async () => {
+    if (!currentUser || selectedAssignmentIds.length === 0) return;
+    if (isDirty) {
+      setPendingConfirm({
+        type: "bulkSync",
+        assignmentIds: selectedAssignmentIds,
+        syncSkillsFlag: syncSkills,
+      });
+      return;
+    }
+    await executeBulkSync(selectedAssignmentIds, syncSkills);
+  };
+
+  const handleBulkSyncUnsynced = async () => {
+    if (!currentUser || !syncPreview) return;
+    const unsyncedIds = syncPreview.assignments
+      .filter((item) => item.status !== "synced")
+      .map((item) => item.assignment_id);
+    const targetIds = unsyncedIds.length > 0 ? unsyncedIds : null;
+    if (isDirty) {
+      setPendingConfirm({
+        type: "bulkSync",
+        assignmentIds: targetIds,
+        syncSkillsFlag: syncSkills,
+      });
+      return;
+    }
+    await executeBulkSync(targetIds, syncSkills);
+  };
+
+  const toggleSelectAssignment = (assignmentId: number) => {
+    setSelectedAssignmentIds((prev) =>
+      prev.includes(assignmentId)
+        ? prev.filter((id) => id !== assignmentId)
+        : [...prev, assignmentId]
+    );
   };
 
   const executeExport = async (format: "xlsx" | "pdf") => {
@@ -290,9 +507,9 @@ export default function CareerSheetTab({
     try {
       await exportCareerSheetApi(targetUserId, format, masked, currentUser.id);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : `${format.toUpperCase()} 出力に失敗しました。`;
+      const msg = getErrorMessage(err, `${format.toUpperCase()} 出力に失敗しました。`);
       setError(msg);
+      showToast(msg, "error");
     } finally {
       setExportingFormat(null);
     }
@@ -321,7 +538,9 @@ export default function CareerSheetTab({
     }
     setPendingConfirm(null);
     if (action.type === "import") {
-      await executeImportAssignment(action.assign);
+      await executeImportAssignment(action.item);
+    } else if (action.type === "bulkSync") {
+      await executeBulkSync(action.assignmentIds, action.syncSkillsFlag);
     } else {
       await executeExport(action.format);
     }
@@ -372,6 +591,12 @@ export default function CareerSheetTab({
   }
 
   const isAdminProxyEdit = sheet.can_edit && !isOwnSheet;
+  const unsyncedCount = syncPreview
+    ? syncPreview.new_count + syncPreview.outdated_count
+    : 0;
+  const canBulkSyncUnsynced =
+    Boolean(syncPreview) &&
+    (unsyncedCount > 0 || (syncSkills && (syncPreview?.suggested_skills.length ?? 0) > 0));
 
   return (
     <div className="space-y-5">
@@ -390,7 +615,7 @@ export default function CareerSheetTab({
 
       {/* 上部スティッキー・アクションバー */}
       <div className="no-print sticky top-16 z-30 bg-white/95 dark:bg-[#121824]/95 backdrop-blur-md rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        {/* 左側：モード切替（編集可の場合） / 閲覧専用バッジ */}
+        {/* 左側：モード切替（編集可の場合） / 閲覧専用バッジ + 自動保存インジケーター */}
         <div className="flex items-center gap-2.5 flex-wrap">
           {sheet.can_edit ? (
             <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-900 p-1 border border-slate-200/80 dark:border-slate-800">
@@ -426,12 +651,46 @@ export default function CareerSheetTab({
             </span>
           )}
 
-          {isDirty && (
-            <span className="text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2.5 py-1 rounded-full">
-              未保存の変更あり
-            </span>
+          {/* 自動保存ステータスインジケーター */}
+          {sheet.can_edit && (
+            <>
+              {(isSaving || autoSaveStatus === "saving") && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-2.5 py-1 rounded-full">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>自動保存中...</span>
+                </span>
+              )}
+              {!isSaving && autoSaveStatus === "error" && (
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 px-2.5 py-1 rounded-full">
+                    <AlertCircle className="w-3 h-3" />
+                    <span>自動保存失敗</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleSave()}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>再試行</span>
+                  </button>
+                </div>
+              )}
+              {!isSaving && autoSaveStatus !== "error" && isDirty && (
+                <span className="text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2.5 py-1 rounded-full">
+                  未保存
+                </span>
+              )}
+              {!isSaving && !isDirty && autoSaveStatus === "saved" && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-full">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>自動保存済み</span>
+                </span>
+              )}
+            </>
           )}
-          {saveSuccess && (
+
+          {saveSuccess && autoSaveStatus !== "saved" && (
             <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="w-4 h-4" />
               <span>{saveSuccess}</span>
@@ -510,9 +769,20 @@ export default function CareerSheetTab({
 
       {/* エラー表示 */}
       {error && (
-        <div className="no-print p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
+        <div className="no-print p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-start justify-between gap-2.5 text-xs text-rose-700 dark:text-rose-300">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+          {autoSaveStatus === "error" && (
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold shrink-0 cursor-pointer"
+            >
+              リトライ
+            </button>
+          )}
         </div>
       )}
 
@@ -522,9 +792,11 @@ export default function CareerSheetTab({
           <CareerBasicInfoForm
             profile={profile}
             userName={sheet.user_name}
+            targetUserId={targetUserId}
+            viewerId={currentUser?.id}
             onChange={(next) => {
               setProfile(next);
-              setIsDirty(true);
+              markDirty();
             }}
           />
 
@@ -535,18 +807,18 @@ export default function CareerSheetTab({
             isOwnSheet={isOwnSheet}
             onChange={(next) => {
               setCareerSkills(next);
-              setIsDirty(true);
+              markDirty();
             }}
           />
 
           <div className="flex items-center justify-end">
             <button
               type="button"
-              onClick={() => void handleOpenImportModal()}
+              onClick={() => void handleOpenSyncModal()}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold cursor-pointer transition-colors"
             >
-              <Briefcase className="w-3.5 h-3.5" />
-              <span>参画案件から履歴を取り込む（顧客実名は自動除外）</span>
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>参画案件と差分同期（顧客実名は自動除外）</span>
             </button>
           </div>
 
@@ -554,7 +826,7 @@ export default function CareerSheetTab({
             projects={projects}
             onChange={(next) => {
               setProjects(next);
-              setIsDirty(true);
+              markDirty();
             }}
           />
 
@@ -595,85 +867,312 @@ export default function CareerSheetTab({
         />
       )}
 
-      {/* 参画プロジェクト取り込みモーダル */}
-      {importModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
-          onClick={() => setImportModalOpen(false)}
-        >
-          <div
-            className="bg-white dark:bg-[#121824] rounded-2xl max-w-xl w-full max-h-[80vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <Briefcase className="w-4 h-4 text-emerald-500" />
-                  <span>参画プロジェクトから業務経歴を取り込む</span>
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  守秘義務対策のため顧客実名は転記せず、業種・案件名・期間・使用技術・役割・フェーズのみ安全に転記します。
-                </p>
+      {/* 参画案件と差分同期モーダル */}
+      <Modal
+        open={syncModalOpen}
+        onClose={() => {
+          if (!isBulkSyncing && importingAssignmentId === null) {
+            setSyncModalOpen(false);
+          }
+        }}
+        size="2xl"
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-emerald-500 shrink-0" />
+            <span>参画案件と差分同期</span>
+          </span>
+        }
+        subtitle="守秘義務対策のため顧客実名は転記せず、業種・案件名・期間・使用技術・役割・フェーズのみ安全に差分同期します。"
+        footer={
+          syncPreview && syncPreview.assignments.length > 0 ? (
+            <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncSkills}
+                  onChange={(e) => setSyncSkills(e.target.checked)}
+                  className="rounded border-slate-300 dark:border-slate-700 text-indigo-600"
+                />
+                <span>
+                  未登録スキル・経験年数も補完する（{syncPreview.suggested_skills.length}件）
+                </span>
+              </label>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSyncModalOpen(false)}
+                  disabled={isBulkSyncing || importingAssignmentId !== null}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 disabled:opacity-50 cursor-pointer"
+                >
+                  閉じる
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleBulkSyncSelected()}
+                  disabled={
+                    selectedAssignmentIds.length === 0 ||
+                    isBulkSyncing ||
+                    importingAssignmentId !== null
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-45 cursor-pointer"
+                >
+                  {isBulkSyncing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>選択分を同期（{selectedAssignmentIds.length}件）</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleBulkSyncUnsynced()}
+                  disabled={
+                    !canBulkSyncUnsynced ||
+                    isBulkSyncing ||
+                    importingAssignmentId !== null
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-45 cursor-pointer"
+                >
+                  {isBulkSyncing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>未同期を一括同期</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setImportModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        {loadingSyncPreview ? (
+          <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
+            <span>参画案件との差分を確認しています...</span>
+          </div>
+        ) : !syncPreview || syncPreview.assignments.length === 0 ? (
+          <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+            同期可能な参画プロジェクトが見つかりませんでした。
+          </div>
+        ) : (
+          <div className="space-y-4 text-xs">
+            {/* ステータス集計バー */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                  新規 {syncPreview.new_count}件
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  差分あり {syncPreview.outdated_count}件
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  同期済み {syncPreview.synced_count}件
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedAssignmentIds(
+                      syncPreview.assignments
+                        .filter((a) => a.status !== "synced")
+                        .map((a) => a.assignment_id)
+                    )
+                  }
+                  className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                >
+                  未同期のみ選択
+                </button>
+                <span className="text-slate-300 dark:text-slate-700">|</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedAssignmentIds(
+                      syncPreview.assignments.map((a) => a.assignment_id)
+                    )
+                  }
+                  className="font-semibold text-slate-600 dark:text-slate-400 hover:underline cursor-pointer"
+                >
+                  すべて選択
+                </button>
+                <span className="text-slate-300 dark:text-slate-700">|</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAssignmentIds([])}
+                  className="font-semibold text-slate-500 dark:text-slate-400 hover:underline cursor-pointer"
+                >
+                  解除
+                </button>
+              </div>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-3 text-xs">
-              {loadingImports ? (
-                <div className="py-10 text-center text-slate-400">参画履歴を読み込み中...</div>
-              ) : importCandidates.length === 0 ? (
-                <div className="py-10 text-center text-slate-500">
-                  取り込み可能な参画プロジェクトが見つかりませんでした。
-                </div>
-              ) : (
-                importCandidates.map((a) => (
+            {/* 参画案件プレビュー一覧 */}
+            <div className="space-y-2.5">
+              {syncPreview.assignments.map((item) => {
+                const statusMeta = SYNC_STATUS_META[item.status] || SYNC_STATUS_META.new;
+                const isSelected = selectedAssignmentIds.includes(item.assignment_id);
+                const isImportingThis = importingAssignmentId === item.assignment_id;
+                const assignStatusLabel =
+                  ASSIGNMENT_STATUS_LABELS[item.assignment_status] || item.assignment_status;
+
+                return (
                   <div
-                    key={a.id}
-                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    key={item.assignment_id}
+                    className={`p-4 rounded-xl border transition-colors ${
+                      isSelected
+                        ? "border-indigo-300 dark:border-indigo-700 bg-indigo-50/30 dark:bg-indigo-950/20"
+                        : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40"
+                    }`}
                   >
-                    <div className="space-y-1 min-w-0">
-                      <div className="font-bold text-slate-900 dark:text-white truncate">
-                        {a.project_name}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {a.start_date} 〜 {a.end_date || "継続"} / {a.role_name || "担当"}
-                        {a.industry ? ` / ${a.industry}` : ""}
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {[...a.skills.map((s) => s.skill_name), ...a.custom_technologies]
-                          .slice(0, 5)
-                          .map((t) => (
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectAssignment(item.assignment_id)}
+                          className="mt-1 rounded border-slate-300 dark:border-slate-700 text-indigo-600 cursor-pointer shrink-0"
+                          aria-label={`${item.project_name} を選択`}
+                        />
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              key={t}
-                              className="text-[10px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusMeta.badgeClass}`}
                             >
-                              {t}
+                              {statusMeta.label}
                             </span>
-                          ))}
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                              {assignStatusLabel}
+                            </span>
+                            <span className="font-bold text-slate-900 dark:text-white truncate">
+                              {item.project_name}
+                            </span>
+                          </div>
+
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {item.proposed.start_ym} 〜 {item.proposed.end_ym || "継続"}
+                            {item.proposed.role_name ? ` / ${item.proposed.role_name}` : ""}
+                            {item.proposed.industry ? ` / ${item.proposed.industry}` : ""}
+                          </div>
+
+                          {item.changed_fields.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                変更箇所:
+                              </span>
+                              {item.changed_fields.map((field) => (
+                                <span
+                                  key={field}
+                                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100/80 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
+                                >
+                                  {CHANGED_FIELD_LABELS[field] || field}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {item.proposed.project_summary && (
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
+                              {item.proposed.project_summary}
+                            </p>
+                          )}
+
+                          {(item.proposed.languages_tools || item.proposed.phases.length > 0) && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {item.proposed.phases.map((ph) => (
+                                <span
+                                  key={ph}
+                                  className="text-[10px] px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                                >
+                                  {ph}
+                                </span>
+                              ))}
+                              {item.proposed.languages_tools && (
+                                <span className="text-[10px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                                  {item.proposed.languages_tools}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleImportAssignment(item)}
+                        disabled={isImportingThis || isBulkSyncing}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl font-bold shrink-0 cursor-pointer disabled:opacity-50 transition-colors ${
+                          item.status === "synced"
+                            ? "bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700"
+                            : item.status === "outdated"
+                            ? "bg-amber-600 hover:bg-amber-700 text-white"
+                            : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        }`}
+                      >
+                        {isImportingThis ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isImportingThis
+                            ? "同期中..."
+                            : item.status === "new"
+                            ? "取り込む"
+                            : item.status === "outdated"
+                            ? "差分を反映"
+                            : "再同期"}
+                        </span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleImportAssignment(a)}
-                      disabled={importingAssignmentId === a.id}
-                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shrink-0 cursor-pointer disabled:opacity-50"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>{importingAssignmentId === a.id ? "転記中..." : "取り込む"}</span>
-                    </button>
                   </div>
-                ))
-              )}
+                );
+              })}
             </div>
+
+            {/* おすすめスキル候補 */}
+            {syncPreview.suggested_skills.length > 0 && (
+              <div className="p-4 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-800/70 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 font-bold text-indigo-800 dark:text-indigo-200">
+                    <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <span>おすすめスキル候補（経歴書未登録の案件使用スキル）</span>
+                  </div>
+                  <span className="text-[11px] text-indigo-600 dark:text-indigo-300">
+                    一括同期時に経験年数つきで自動追加できます
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {syncPreview.suggested_skills.map((sk) => (
+                    <div
+                      key={sk.skill_id}
+                      className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200/70 dark:border-indigo-800/70 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {sk.skill_name}
+                          </span>
+                          {sk.currere_level !== null && (
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300">
+                              Lv.{sk.currere_level}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          {sk.category_name} / 案件: {sk.source_project_names.join("・")}
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
+                        {sk.suggested_experience_years}年
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       <ConfirmDialog
         open={pendingConfirm !== null}
@@ -684,16 +1183,16 @@ export default function CareerSheetTab({
         variant="primary"
         loading={isSaving}
         title={
-          pendingConfirm?.type === "import"
-            ? "変更を保存して取り込みますか？"
-            : "変更を保存して出力しますか？"
+          pendingConfirm?.type === "export"
+            ? "変更を保存して出力しますか？"
+            : "変更を保存して同期しますか？"
         }
         description={
-          pendingConfirm?.type === "import"
-            ? "未保存の編集内容があります。現在の変更を先に保存してから参画案件を取り込みます（キャンセルすると取り込みを中止します）。"
-            : "未保存の変更があります。変更を保存してから出力を実行します（キャンセルすると出力を中止します）。"
+          pendingConfirm?.type === "export"
+            ? "未保存の変更があります。変更を保存してから出力を実行します（キャンセルすると出力を中止します）。"
+            : "未保存の編集内容があります。現在の変更を先に保存してから参画案件を同期します（キャンセルすると同期を中止します）。"
         }
-        confirmLabel={pendingConfirm?.type === "import" ? "保存して取り込む" : "保存して出力する"}
+        confirmLabel={pendingConfirm?.type === "export" ? "保存して出力する" : "保存して同期する"}
       />
     </div>
   );

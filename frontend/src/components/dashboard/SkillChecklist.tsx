@@ -2,7 +2,14 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
-import { CourseBrief, Skill, SkillCategory, UserSkillSummary } from "@/lib/api";
+import {
+  CourseBrief,
+  MyProjectsResponse,
+  Skill,
+  SkillCategory,
+  UserSkillSummary,
+} from "@/lib/api";
+import { SkillEndorseRequestModal } from "@/features/growth/components/SkillEndorseRequestModal";
 import {
   CheckCircle2,
   ChevronDown,
@@ -11,6 +18,9 @@ import {
   BookOpen,
   Sparkles,
   ArrowUpRight,
+  Award,
+  Clock,
+  Send,
 } from "lucide-react";
 
 interface SkillChecklistProps {
@@ -29,6 +39,12 @@ interface SkillChecklistProps {
   title?: string;
   /** サブタイトルの上書き */
   subtitle?: string;
+  /** 公認申請ボタンの表示許可（自分のダッシュボード等） */
+  allowEndorseRequest?: boolean;
+  /** 公認申請完了後の再取得コールバック */
+  onEndorseRequested?: () => Promise<void> | void;
+  /** モーダル用の参画案件データ（省略時はモーダル内で取得） */
+  myProjects?: MyProjectsResponse | null;
 }
 
 export default function SkillChecklist({
@@ -41,11 +57,27 @@ export default function SkillChecklist({
   compactMode = false,
   title = "スキル詳細チェックリスト",
   subtitle = "各項目をチェックすると、配点に応じて合計スコアとスキルレベル (1〜5) が即時計算・反映されます。",
+  allowEndorseRequest = false,
+  onEndorseRequested,
+  myProjects,
 }: SkillChecklistProps) {
   const [expandedOverrides, setExpandedOverrides] = useState<Record<number, boolean>>({});
   const [showAllInCompact, setShowAllInCompact] = useState(false);
   const [levelUpSkillId, setLevelUpSkillId] = useState<number | null>(null);
   const [levelUpMessage, setLevelUpMessage] = useState<string | null>(null);
+  const [endorseModalSkillId, setEndorseModalSkillId] = useState<number | null>(null);
+
+  const modalSkills = useMemo(
+    () =>
+      categories.flatMap((c) =>
+        c.skills.map((sk) => ({
+          id: sk.id,
+          name: sk.name,
+          categoryName: c.name,
+        }))
+      ),
+    [categories]
+  );
 
   const highlightedSet = useMemo(() => new Set(highlightedSkillIds), [highlightedSkillIds]);
   const defaultExpandedSet = useMemo(
@@ -85,6 +117,15 @@ export default function SkillChecklist({
     const checkedIds = userSkill?.checked_item_ids || [];
     const isGlow = levelUpSkillId === skill.id;
     const relatedCourses = skillCourseMap ? skillCourseMap[String(skill.id)] || [] : [];
+    const endorsedLevel = userSkill?.endorsed_level ?? null;
+    const endorsedByName = userSkill?.endorsed_by_name ?? null;
+    const endorsementNote = userSkill?.endorsement_note ?? null;
+    const pendingEndorsementId = userSkill?.pending_endorsement_id ?? null;
+    const canRequestEndorse =
+      allowEndorseRequest &&
+      !compactMode &&
+      pendingEndorsementId == null &&
+      (endorsedLevel == null || currentLevel > endorsedLevel);
 
     // 次のレベルまでの必要ポイント計算
     const nextThreshold = skill.thresholds.find((th) => th.level === currentLevel + 1);
@@ -124,6 +165,43 @@ export default function SkillChecklist({
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-2 py-0.5 rounded-full">
                   <Sparkles className="w-2.5 h-2.5" />
                   目標職種の重点
+                </span>
+              )}
+              {endorsedLevel != null && (
+                <span
+                  title={
+                    [
+                      endorsedByName ? `承認者: ${endorsedByName}` : null,
+                      endorsementNote ? `コメント: ${endorsementNote}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" / ") || `上長公認 Lv.${endorsedLevel}`
+                  }
+                  className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-full"
+                >
+                  <Award className="w-2.5 h-2.5 shrink-0" />
+                  <span>上長公認 Lv.{endorsedLevel}</span>
+                </span>
+              )}
+              {endorsedLevel != null && (endorsedByName || endorsementNote) && (
+                <span
+                  title={[
+                    endorsedByName ? `承認者: ${endorsedByName}` : null,
+                    endorsementNote,
+                  ]
+                    .filter(Boolean)
+                    .join(" / ")}
+                  className="text-[11px] text-emerald-700 dark:text-emerald-300/90 truncate max-w-[240px]"
+                >
+                  {endorsedByName ? `承認: ${endorsedByName}` : ""}
+                  {endorsedByName && endorsementNote ? " / " : ""}
+                  {endorsementNote ? endorsementNote : ""}
+                </span>
+              )}
+              {pendingEndorsementId != null && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-full">
+                  <Clock className="w-2.5 h-2.5 shrink-0" />
+                  <span>公認申請中</span>
                 </span>
               )}
               <span className="text-xs text-slate-500 dark:text-slate-400 hidden md:inline">
@@ -166,21 +244,67 @@ export default function SkillChecklist({
             </div>
           </button>
 
-          {relatedCourses.length > 0 && !compactMode && (
-            <Link
-              href={`/courses?skill_id=${skill.id}`}
-              className="inline-flex items-center gap-1 self-start sm:self-center text-[11px] font-semibold bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 px-2.5 py-1 rounded-md transition-colors shrink-0"
-              title={`${skill.name} に関連する学習コースを見る`}
-            >
-              <BookOpen className="w-3 h-3" />
-              <span>関連コース ({relatedCourses.length})</span>
-            </Link>
-          )}
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {canRequestEndorse && (
+              <button
+                type="button"
+                onClick={() => setEndorseModalSkillId(skill.id)}
+                className="inline-flex items-center gap-1 self-start sm:self-center text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 px-2.5 py-1 rounded-md transition-colors shrink-0 cursor-pointer"
+                title={`${skill.name} のスキル公認を申請する`}
+              >
+                <Send className="w-3 h-3" />
+                <span>公認申請</span>
+              </button>
+            )}
+            {relatedCourses.length > 0 && !compactMode && (
+              <Link
+                href={`/courses?skill_id=${skill.id}`}
+                className="inline-flex items-center gap-1 self-start sm:self-center text-[11px] font-semibold bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 px-2.5 py-1 rounded-md transition-colors shrink-0"
+                title={`${skill.name} に関連する学習コースを見る`}
+              >
+                <BookOpen className="w-3 h-3" />
+                <span>関連コース ({relatedCourses.length})</span>
+              </Link>
+            )}
+          </div>
         </div>
 
         {/* アコーディオン本体 */}
         {isExpanded && (
           <div className="p-4 sm:p-5 bg-white dark:bg-[#121824] border-t border-slate-100 dark:border-slate-800 space-y-4">
+            {/* 公認ステータス詳細（公認済み / 申請中の場合） */}
+            {(endorsedLevel != null || pendingEndorsementId != null) && (
+              <div
+                className={`p-3 rounded-lg border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                  endorsedLevel != null
+                    ? "bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200"
+                    : "bg-amber-50/60 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-800/70 text-amber-900 dark:text-amber-200"
+                }`}
+              >
+                <div className="space-y-0.5">
+                  {endorsedLevel != null && (
+                    <p className="font-bold flex items-center gap-1.5">
+                      <Award className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>
+                        上長公認 Lv.{endorsedLevel}
+                        {endorsedByName ? `（承認者: ${endorsedByName}）` : ""}
+                      </span>
+                    </p>
+                  )}
+                  {endorsedLevel != null && endorsementNote && (
+                    <p className="text-[11px] opacity-90 pl-5 whitespace-pre-wrap">
+                      {endorsementNote}
+                    </p>
+                  )}
+                  {pendingEndorsementId != null && (
+                    <p className="font-semibold flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span>現在このスキルの公認申請をレビュー中です。</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
             {/* 閾値基準 ＆ 関連学習コースリンク */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-lg text-xs text-slate-600 dark:text-slate-400">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -350,6 +474,20 @@ export default function SkillChecklist({
             </div>
           ))}
         </div>
+      )}
+
+      {allowEndorseRequest && (
+        <SkillEndorseRequestModal
+          open={endorseModalSkillId !== null}
+          onClose={() => setEndorseModalSkillId(null)}
+          initialSkillId={endorseModalSkillId}
+          skills={modalSkills}
+          userSkills={userSkills}
+          myProjects={myProjects}
+          onSubmitted={async () => {
+            await onEndorseRequested?.();
+          }}
+        />
       )}
     </div>
   );

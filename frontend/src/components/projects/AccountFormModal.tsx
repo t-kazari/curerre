@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AccountItem,
   AccountPayload,
+  MasterOptionItem,
   SupervisorSimple,
   createAccountApi,
+  fetchMasterOptions,
   updateAccountApi,
 } from "@/lib/api";
 import { IMPORTANCE_META } from "./projectConstants";
@@ -64,6 +66,21 @@ function AccountFormModalInner({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [industryOptions, setIndustryOptions] = useState<MasterOptionItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMasterOptions("industry")
+      .then((items) => {
+        if (!cancelled) setIndustryOptions(items);
+      })
+      .catch(() => {
+        // マスタ未取得時は自由入力のみ維持
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,11 +198,17 @@ function AccountFormModalInner({
               </label>
               <input
                 type="text"
+                list="account-industry-options"
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
                 placeholder="例: 流通・EC / 金融・保険 / 製造・物流"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               />
+              <datalist id="account-industry-options">
+                {industryOptions.map((opt) => (
+                  <option key={opt.id} value={opt.label} />
+                ))}
+              </datalist>
             </div>
           </div>
 

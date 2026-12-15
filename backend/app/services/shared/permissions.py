@@ -178,3 +178,45 @@ def check_cms_manager_permission(viewer: models.User):
             status_code=403,
             detail="スキルおよび職種要件の編集権限がありません（管理者または管理職のみ）",
         )
+
+
+def check_growth_view_permission(
+    db: Session,
+    target_user_id: int,
+    viewer_user_id: int,
+    viewer: Optional[models.User] = None,
+) -> bool:
+    """1on1ログ・目標設定の閲覧/操作権限チェック（本人・admin・全階層上長のみ True、sales や非上長 manager は False）"""
+    if target_user_id == viewer_user_id:
+        return True
+    v = viewer or db.query(models.User).filter(models.User.id == viewer_user_id).first()
+    if not v:
+        return False
+    if v.role == "admin":
+        return True
+    return is_recursive_supervisor(
+        db,
+        subordinate_id=target_user_id,
+        potential_supervisor_id=viewer_user_id,
+    )
+
+
+def can_review_skill_endorsement(
+    db: Session,
+    target_user_id: int,
+    reviewer: Optional[models.User],
+) -> bool:
+    """スキル公認申請の承認/差し戻し権限チェック（自己承認は常に False。admin / 全階層上長 / メンターのみ True）"""
+    if not reviewer or not reviewer.is_active:
+        return False
+    if reviewer.id == target_user_id:
+        return False
+    if reviewer.role == "admin":
+        return True
+    if bool(reviewer.is_mentor):
+        return True
+    return is_recursive_supervisor(
+        db,
+        subordinate_id=target_user_id,
+        potential_supervisor_id=reviewer.id,
+    )

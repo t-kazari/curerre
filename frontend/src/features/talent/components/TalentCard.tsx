@@ -16,23 +16,57 @@ import { AVAILABILITY_META } from "@/components/projects/projectConstants";
 interface TalentCardProps {
   user: UserPublicProfile;
   onSelect: (user: UserPublicProfile) => void;
+  selectable?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (userId: number) => void;
 }
 
-export function TalentCard({ user, onSelect }: TalentCardProps) {
+export function TalentCard({
+  user,
+  onSelect,
+  selectable = false,
+  isSelected = false,
+  onToggleSelect,
+}: TalentCardProps) {
   return (
-    <div className="bg-white dark:bg-[#121824] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-shadow p-6 flex flex-col justify-between">
+    <div
+      className={`bg-white dark:bg-[#121824] rounded-xl border shadow-xs hover:shadow-md transition-all p-6 flex flex-col justify-between ${
+        isSelected
+          ? "border-indigo-500 dark:border-indigo-500 ring-2 ring-indigo-500/20"
+          : "border-slate-200/80 dark:border-slate-800"
+      }`}
+    >
       <div>
         {/* ヘッダー */}
         <div className="flex items-start justify-between gap-3 mb-3">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-slate-700 to-slate-900 text-white font-bold text-lg flex items-center justify-center">
+          <div className="flex items-center gap-3 min-w-0">
+            {selectable && onToggleSelect && (
+              <label
+                className="flex items-center shrink-0 cursor-pointer"
+                title="営業提案ZIP対象に選択"
+              >
+                <input
+                  type="checkbox"
+                  checked={isSelected}
+                  onChange={() => onToggleSelect(user.id)}
+                  aria-label={`${user.name} を営業提案カートに追加`}
+                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                />
+              </label>
+            )}
+            <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-slate-700 to-slate-900 text-white font-bold text-lg flex items-center justify-center shrink-0">
               {user.name.slice(0, 1)}
             </div>
-            <div>
-              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base truncate">
                 {user.name}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              {user.name_kana && (
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+                  {user.name_kana}
+                </p>
+              )}
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 {user.department || "未設定"}
               </p>
             </div>

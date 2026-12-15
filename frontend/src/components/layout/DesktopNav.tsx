@@ -25,7 +25,7 @@ export default function DesktopNav({
   const isAnyAdminActive = adminItems.some((item) => pathname.startsWith(item.href));
 
   return (
-    <nav className="hidden lg:flex items-center space-x-0.5 xl:space-x-1 shrink-0">
+    <nav className="hidden xl:flex items-center gap-0.5 2xl:gap-1 min-w-0">
       {navItems.map((item) => {
         const isActive = item.exact
           ? pathname === item.href
@@ -43,7 +43,14 @@ export default function DesktopNav({
             }`}
           >
             {Icon && <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />}
-            <span>{item.label}</span>
+            {item.shortLabel ? (
+              <>
+                <span className="2xl:hidden">{item.shortLabel}</span>
+                <span className="hidden 2xl:inline">{item.label}</span>
+              </>
+            ) : (
+              <span>{item.label}</span>
+            )}
           </Link>
         );
       })}

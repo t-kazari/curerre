@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AccountItem,
+  MasterOptionItem,
   ProjectItem,
   ProjectPayload,
+  ProjectSkillRequirementInput,
   Skill,
   SupervisorSimple,
   createProjectApi,
+  fetchMasterOptions,
   updateProjectApi,
 } from "@/lib/api";
 import {
@@ -98,8 +101,14 @@ function ProjectFormModalInner({
   const [managerId, setManagerId] = useState<string>(() =>
     initialProject?.manager_id ? String(initialProject.manager_id) : ""
   );
-  const [selectedSkillIds, setSelectedSkillIds] = useState<number[]>(() =>
-    initialProject ? initialProject.skills.map((s) => s.skill_id) : []
+  const [skillRequirements, setSkillRequirements] = useState<ProjectSkillRequirementInput[]>(() =>
+    initialProject
+      ? initialProject.skills.map((s) => ({
+          skill_id: s.skill_id,
+          required_level: s.required_level ?? 1,
+          is_mandatory: s.is_mandatory ?? true,
+        }))
+      : []
   );
   const [customTechs, setCustomTechs] = useState<string[]>(() =>
     initialProject ? initialProject.custom_technologies || [] : []
@@ -111,10 +120,38 @@ function ProjectFormModalInner({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [industryOptions, setIndustryOptions] = useState<MasterOptionItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMasterOptions("industry")
+      .then((items) => {
+        if (!cancelled) setIndustryOptions(items);
+      })
+      .catch(() => {
+        // マスタ未取得時は自由入力のみ維持
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const selectedSkillIds = skillRequirements.map((r) => r.skill_id);
 
   const toggleSkill = (sid: number) => {
-    setSelectedSkillIds((prev) =>
-      prev.includes(sid) ? prev.filter((id) => id !== sid) : [...prev, sid]
+    setSkillRequirements((prev) =>
+      prev.some((r) => r.skill_id === sid)
+        ? prev.filter((r) => r.skill_id !== sid)
+        : [...prev, { skill_id: sid, required_level: 1, is_mandatory: true }]
+    );
+  };
+
+  const updateSkillRequirement = (
+    sid: number,
+    patch: Partial<Pick<ProjectSkillRequirementInput, "required_level" | "is_mandatory">>
+  ) => {
+    setSkillRequirements((prev) =>
+      prev.map((r) => (r.skill_id === sid ? { ...r, ...patch } : r))
     );
   };
 
@@ -174,6 +211,7 @@ function ProjectFormModalInner({
       sales_owner_id: salesOwnerId ? Number(salesOwnerId) : null,
       manager_id: managerId ? Number(managerId) : null,
       skill_ids: selectedSkillIds,
+      skill_requirements: skillRequirements,
       custom_technologies: customTechs,
       environment: environment.trim() || null,
       description: description.trim() || null,
@@ -281,11 +319,17 @@ function ProjectFormModalInner({
               </label>
               <input
                 type="text"
+                list="project-industry-options"
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
                 placeholder="例: 金融・保険 / 流通・EC / 情報通信"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               />
+              <datalist id="project-industry-options">
+                {industryOptions.map((opt) => (
+                  <option key={opt.id} value={opt.label} />
+                ))}
+              </datalist>
             </div>
           </div>
 
@@ -481,6 +525,80 @@ function ProjectFormModalInner({
                   );
                 })}
               </div>
+
+              {skillRequirements.length > 0 && (
+                <div className="mt-2.5 p-3 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-indigo-800 dark:text-indigo-200">
+                    <span>選択中スキルの要件レベル・区分設定（{skillRequirements.length}件）</span>
+                    <span className="font-normal text-slate-500 dark:text-slate-400">
+                      マッチング評価の重み付けに利用されます
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {skillRequirements.map((req) => {
+                      const skillObj = skills.find((s) => s.id === req.skill_id);
+                      const fallbackSkill = initialProject?.skills.find(
+                        (s) => s.skill_id === req.skill_id
+                      );
+                      const skillName =
+                        skillObj?.name || fallbackSkill?.skill_name || `スキル #${req.skill_id}`;
+
+                      return (
+                        <div
+                          key={req.skill_id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                        >
+                          <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {skillName}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSkillRequirement(req.skill_id, {
+                                  is_mandatory: !req.is_mandatory,
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${
+                                req.is_mandatory
+                                  ? "bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+                                  : "bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
+                              }`}
+                              title="クリックで「必須」と「歓迎」を切り替え"
+                            >
+                              {req.is_mandatory ? "必須" : "歓迎"}
+                            </button>
+                            <select
+                              aria-label={`${skillName} 必要レベル`}
+                              value={req.required_level}
+                              onChange={(e) =>
+                                updateSkillRequirement(req.skill_id, {
+                                  required_level: Number(e.target.value),
+                                })
+                              }
+                              className="px-1.5 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-bold text-slate-800 dark:text-slate-100"
+                            >
+                              {[1, 2, 3, 4, 5].map((lv) => (
+                                <option key={lv} value={lv}>
+                                  Lv.{lv}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => toggleSkill(req.skill_id)}
+                              className="p-0.5 text-slate-400 hover:text-rose-500 cursor-pointer"
+                              aria-label={`${skillName} を解除`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div>

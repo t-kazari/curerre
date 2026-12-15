@@ -11,6 +11,7 @@ import {
   Edit3,
   JapaneseYen,
   MapPin,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -31,6 +32,7 @@ interface ProjectCardProps {
   showAccountBadge: boolean;
   isExpanded: boolean;
   onToggleExpand: () => void;
+  onOpenMatching?: (project: ProjectItem) => void;
   onAddAssignment: (project: ProjectItem) => void;
   onEditProject: (project: ProjectItem) => void;
   onDeleteProject: (project: ProjectItem) => void;
@@ -43,6 +45,7 @@ export function ProjectCard({
   showAccountBadge,
   isExpanded,
   onToggleExpand,
+  onOpenMatching,
   onAddAssignment,
   onEditProject,
   onDeleteProject,
@@ -116,6 +119,16 @@ export function ProjectCard({
 
           {/* 操作ボタン */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenMatching && (
+              <button
+                type="button"
+                onClick={() => onOpenMatching(proj)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-bold cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>要員マッチング</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onAddAssignment(proj)}
@@ -157,14 +170,31 @@ export function ProjectCard({
         {/* 使用技術タグ & 金額サマリ */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-1">
           <div className="flex flex-wrap gap-1.5">
-            {proj.skills.map((s) => (
-              <span
-                key={`sk-${s.skill_id}`}
-                className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
-              >
-                {s.skill_name}
-              </span>
-            ))}
+            {proj.skills.map((s) => {
+              const isMandatory = s.is_mandatory ?? true;
+              const reqLevel = s.required_level ?? 1;
+              return (
+                <span
+                  key={`sk-${s.skill_id}`}
+                  className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                    isMandatory
+                      ? "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+                      : "bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
+                  }`}
+                >
+                  <span>{s.skill_name}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                      isMandatory
+                        ? "bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-200"
+                        : "bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-200"
+                    }`}
+                  >
+                    {isMandatory ? `必須 Lv.${reqLevel}` : `歓迎 Lv.${reqLevel}`}
+                  </span>
+                </span>
+              );
+            })}
             {proj.custom_technologies.map((ctName) => (
               <span
                 key={`ct-${ctName}`}

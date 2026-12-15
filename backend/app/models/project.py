@@ -13,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     desc,
     func,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -86,6 +87,8 @@ class ProjectSkill(Base):
     id = Column(Integer, primary_key=True, index=True)
     project_id = Column(Integer, ForeignKey("project.id", ondelete="CASCADE"), nullable=False, index=True)
     skill_id = Column(Integer, ForeignKey("skill.id", ondelete="CASCADE"), nullable=False, index=True)
+    required_level = Column(Integer, nullable=False, default=1, server_default="1")
+    is_mandatory = Column(Boolean, nullable=False, default=True, server_default=true())
 
     project = relationship("Project", back_populates="project_skills")
     skill = relationship("Skill")

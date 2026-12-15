@@ -36,7 +36,7 @@ def get_user_profile(
             joinedload(models.User.subordinates).joinedload(models.UserSupervisor.subordinate),
             joinedload(models.User.received_gratitudes).joinedload(models.MentorGratitude.sender),
             joinedload(models.User.earned_badges).joinedload(models.UserBadge.badge),
-            selectinload(models.User.user_skills),
+            selectinload(models.User.user_skills).joinedload(models.UserSkill.endorsed_by),
         )
         .filter(models.User.id == target_user_id)
         .first()
@@ -94,6 +94,15 @@ def get_user_profile(
         .all()
     )
     user_skills_dict = {us.skill_id: us for us in target_user.user_skills}
+    pending_endorsement_map = {
+        req.skill_id: req.id
+        for req in db.query(models.SkillEndorsementRequest)
+        .filter(
+            models.SkillEndorsementRequest.user_id == target_user_id,
+            models.SkillEndorsementRequest.status == "pending",
+        )
+        .all()
+    }
     checked_items_set = {
         usi.skill_item_id
         for usi in db.query(models.UserSkillItem).filter(models.UserSkillItem.user_id == target_user_id).all()
@@ -118,6 +127,11 @@ def get_user_profile(
                 # フルアクセス権がある場合のみ生データと素点を開示
                 total_point=total_point if has_full_access else None,
                 checked_item_ids=user_checked if has_full_access else None,
+                endorsed_level=us.endorsed_level if us else None,
+                endorsed_by_name=us.endorsed_by.name if (us and us.endorsed_by) else None,
+                endorsed_at=us.endorsed_at if us else None,
+                endorsement_note=us.endorsement_note if us else None,
+                pending_endorsement_id=pending_endorsement_map.get(skill.id),
             )
         )
 
@@ -127,7 +141,13 @@ def get_user_profile(
         sup = rel.supervisor
         supervisors.append(
             schemas.SupervisorSimpleResponse(
-                id=sup.id, name=sup.name, email=sup.email, department=sup.department, role=sup.role, is_mentor=sup.is_mentor
+                id=sup.id,
+                name=sup.name,
+                name_kana=sup.name_kana,
+                email=sup.email,
+                department=sup.department,
+                role=sup.role,
+                is_mentor=sup.is_mentor,
             )
         )
 
@@ -136,7 +156,13 @@ def get_user_profile(
         sub = rel.subordinate
         subordinates.append(
             schemas.SupervisorSimpleResponse(
-                id=sub.id, name=sub.name, email=sub.email, department=sub.department, role=sub.role, is_mentor=sub.is_mentor
+                id=sub.id,
+                name=sub.name,
+                name_kana=sub.name_kana,
+                email=sub.email,
+                department=sub.department,
+                role=sub.role,
+                is_mentor=sub.is_mentor,
             )
         )
 
@@ -171,6 +197,7 @@ def get_user_profile(
     return schemas.UserPublicProfile(
         id=target_user.id,
         name=target_user.name,
+        name_kana=target_user.name_kana,
         email=target_user.email,
         role=target_user.role,
         department=target_user.department,
@@ -200,6 +227,7 @@ def build_auth_user_response(
     return schemas.AuthUserResponse(
         id=user.id,
         name=user.name,
+        name_kana=user.name_kana,
         email=user.email,
         role=user.role,
         department=user.department,
@@ -219,6 +247,11 @@ def authenticate_user(db: Session, email: str, password: str) -> schemas.TokenRe
             status_code=401,
             detail="メールアドレスまたはパスワードが正しくありません",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="このアカウントは無効化されています。管理者にお問い合わせください。",
         )
 
     prev_login_count = user.login_count or 0
@@ -266,7 +299,45 @@ def change_user_password(
 
 
 def list_simple_users(db: Session) -> List[models.User]:
-    return db.query(models.User).all()
+    return db.query(models.User).filter(models.User.is_active == True).all()
+
+
+def list_departments(db: Session) -> List[str]:
+    all_depts = (
+        db.query(models.Department)
+        .order_by(models.Department.sort_order.asc(), models.Department.id.asc())
+        .all()
+    )
+    all_master_names = {d.name.strip() for d in all_depts if d.name and d.name.strip()}
+
+    ordered_depts: List[str] = []
+    seen = set()
+    for d in all_depts:
+        if not d.is_active or not d.name:
+            continue
+        name = d.name.strip()
+        if name and name not in seen:
+            seen.add(name)
+            ordered_depts.append(name)
+
+    rows = (
+        db.query(models.User.department)
+        .filter(
+            models.User.is_active == True,
+            models.User.department.isnot(None),
+        )
+        .distinct()
+        .all()
+    )
+    unregistered = sorted(
+        {
+            r[0].strip()
+            for r in rows
+            if r[0] and r[0].strip() and r[0].strip() not in all_master_names and r[0].strip() not in seen
+        }
+    )
+    ordered_depts.extend(unregistered)
+    return ordered_depts
 
 
 def get_user_skill_history(
@@ -385,6 +456,10 @@ def send_mentor_gratitude(
 
     sender = db.query(models.User).filter(models.User.id == sender_id).first()
     badge_label = {
+        "helpful": "的確な助言",
+        "expert": "エキスパート",
+        "kind": "親身なサポート",
+        "inspiring": "刺激・モチベーション",
         "gold_mentor": "ゴールドメンター",
         "silver_mentor": "シルバーメンター",
         "bronze_mentor": "ブロンズメンター",
@@ -489,11 +564,12 @@ def search_talent(
     availability: Optional[str] = None,
     project_id: Optional[int] = None,
 ) -> List[schemas.UserPublicProfile]:
-    query = db.query(models.User)
+    query = db.query(models.User).filter(models.User.is_active == True)
     if keyword:
         kw = f"%{keyword}%"
         query = query.filter(
             (models.User.name.like(kw))
+            | (models.User.name_kana.like(kw))
             | (models.User.email.like(kw))
             | (models.User.department.like(kw))
             | (models.User.target_career_notes.like(kw))

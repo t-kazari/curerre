@@ -13,6 +13,10 @@ import {
   FileText,
   Cpu,
   Compass,
+  UserCog,
+  ScrollText,
+  Target,
+  Database,
   type LucideIcon,
 } from "lucide-react";
 import { AuthUser } from "@/lib/api";
@@ -26,6 +30,7 @@ import {
 export interface NavItem {
   href: string;
   label: string;
+  shortLabel?: string;
   exact?: boolean;
   icon?: LucideIcon;
   badge?: string;
@@ -46,20 +51,23 @@ export interface PersonalQuickLink {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "マイダッシュボード", exact: true },
+  { href: "/", label: "マイダッシュボード", shortLabel: "ホーム", exact: true },
   {
     href: "/courses",
     label: "学習コース",
+    shortLabel: "学習",
     icon: BookOpen,
     badge: "NEW",
   },
   { href: "/knowledge", label: "ナレッジ", icon: FileCode },
-  { href: "/events", label: "イベント・勉強会", icon: Calendar },
-  { href: "/talent", label: "タレント検索", icon: Search },
+  { href: "/events", label: "イベント・勉強会", shortLabel: "イベント", icon: Calendar },
+  { href: "/growth", label: "1on1・目標・承認", shortLabel: "1on1・目標", icon: Target },
+  { href: "/talent", label: "タレント検索", shortLabel: "タレント", icon: Search },
 ];
 
 export const PERSONAL_QUICK_LINKS: PersonalQuickLink[] = [
   { href: "/?tab=career", label: "業務経歴書", icon: FileText },
+  { href: "/growth", label: "1on1・目標・承認", icon: Target },
   { href: "/projects", label: "参画中の現場・案件", icon: Briefcase },
   { href: "/settings/mcp", label: "AI連携 (MCP / APIトークン)", icon: Cpu },
   {
@@ -118,6 +126,12 @@ export function getAdminNavItems(currentUser: AuthUser | null): AdminNavItem[] {
             icon: Users,
             desc: "1on1・組織リレーション割当",
           },
+          {
+            href: "/admin/masters",
+            label: "マスタ管理",
+            icon: Database,
+            desc: "部署・資格・トラック・勉強会・工程マスタ",
+          },
         ]
       : []),
     ...(isAdmin(currentUser)
@@ -127,6 +141,18 @@ export function getAdminNavItems(currentUser: AuthUser | null): AdminNavItem[] {
             label: "スキル定義管理",
             icon: Sliders,
             desc: "スキル項目・閾値・職種基準",
+          },
+          {
+            href: "/admin/users",
+            label: "社員アカウント管理",
+            icon: UserCog,
+            desc: "社員登録・ロール変更・退職無効化",
+          },
+          {
+            href: "/admin/audit-logs",
+            label: "監査ログ",
+            icon: ScrollText,
+            desc: "管理操作・認証・MCP操作の監査履歴",
           },
         ]
       : []),

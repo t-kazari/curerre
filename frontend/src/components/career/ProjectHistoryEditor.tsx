@@ -1,13 +1,64 @@
 "use client";
 
-import React, { useState } from "react";
-import { CareerProjectItem } from "@/lib/api";
+import React, { useEffect, useMemo, useState } from "react";
+import { CareerProjectItem, MasterOptionItem, fetchMasterOptions } from "@/lib/api";
 import {
-  IT_PHASE_PRESETS,
-  NON_IT_PHASE_PRESETS,
   calculateMonthsInclusive,
   formatMonthsJa,
 } from "@/lib/careerCalc";
+import { PROJECT_PHASE_GROUPS } from "@/components/projects/projectConstants";
+
+interface PhaseGroupView {
+  key: string;
+  label: string;
+  phases: string[];
+}
+
+const GROUP_PILL_STYLES = [
+  {
+    active: "bg-indigo-600 text-white border-indigo-600",
+    inactive:
+      "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-300",
+  },
+  {
+    active: "bg-sky-600 text-white border-sky-600",
+    inactive:
+      "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-sky-300",
+  },
+  {
+    active: "bg-purple-600 text-white border-purple-600",
+    inactive:
+      "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-purple-300",
+  },
+] as const;
+
+function buildPhaseGroups(options: MasterOptionItem[]): PhaseGroupView[] {
+  if (options.length === 0) {
+    return PROJECT_PHASE_GROUPS.map((g) => ({
+      key: g.key,
+      label: g.label,
+      phases: [...g.phases],
+    }));
+  }
+  const grouped = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const opt of options) {
+    if (!opt.label || seen.has(opt.label)) continue;
+    seen.add(opt.label);
+    const groupLabel = opt.group_name?.trim() || "その他";
+    const list = grouped.get(groupLabel);
+    if (list) {
+      list.push(opt.label);
+    } else {
+      grouped.set(groupLabel, [opt.label]);
+    }
+  }
+  return Array.from(grouped.entries()).map(([label, list]) => ({
+    key: label,
+    label,
+    phases: list,
+  }));
+}
 import {
   Briefcase,
   Plus,
@@ -16,6 +67,7 @@ import {
   ArrowUp,
   ArrowDown,
   AlertTriangle,
+  Link2,
   X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -36,6 +88,32 @@ export default function ProjectHistoryEditor({
 }: ProjectHistoryEditorProps) {
   const [customPhaseInputs, setCustomPhaseInputs] = useState<Record<number, string>>({});
   const [deleteTargetIndex, setDeleteTargetIndex] = useState<number | null>(null);
+  const [phaseOptions, setPhaseOptions] = useState<MasterOptionItem[]>([]);
+  const [industryOptions, setIndustryOptions] = useState<MasterOptionItem[]>([]);
+  const [roleOptions, setRoleOptions] = useState<MasterOptionItem[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.allSettled([
+      fetchMasterOptions("project_phase"),
+      fetchMasterOptions("industry"),
+      fetchMasterOptions("project_role"),
+    ]).then(([phaseRes, industryRes, roleRes]) => {
+      if (cancelled) return;
+      if (phaseRes.status === "fulfilled") setPhaseOptions(phaseRes.value);
+      if (industryRes.status === "fulfilled") setIndustryOptions(industryRes.value);
+      if (roleRes.status === "fulfilled") setRoleOptions(roleRes.value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const phaseGroups = useMemo(() => buildPhaseGroups(phaseOptions), [phaseOptions]);
+  const knownPhases = useMemo(
+    () => new Set(phaseGroups.flatMap((g) => g.phases)),
+    [phaseGroups]
+  );
 
   const reindex = (list: CareerProjectItem[]): CareerProjectItem[] =>
     list.map((p, idx) => ({ ...p, sort_order: idx }));
@@ -64,6 +142,7 @@ export default function ProjectHistoryEditor({
     const copied: CareerProjectItem = {
       ...source,
       id: undefined,
+      source_assignment_id: null,
       phases: [...(source.phases || [])],
     };
     const next = [...projects];
@@ -172,8 +251,7 @@ export default function ProjectHistoryEditor({
             const durationMonths = isDateReversed
               ? null
               : calculateMonthsInclusive(proj.start_ym, proj.end_ym);
-            const allPresets = new Set<string>([...IT_PHASE_PRESETS, ...NON_IT_PHASE_PRESETS]);
-            const customPhases = (proj.phases || []).filter((p) => !allPresets.has(p));
+            const customPhases = (proj.phases || []).filter((p) => !knownPhases.has(p));
 
             return (
               <div
@@ -193,6 +271,15 @@ export default function ProjectHistoryEditor({
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                       {proj.project_title?.trim() || proj.industry?.trim() || "新規業務経歴"}
                     </span>
+                    {proj.source_assignment_id != null && (
+                      <span
+                        className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md"
+                        title="参画案件と連携済み（再取り込み時は重複せず差分更新されます）"
+                      >
+                        <Link2 className="w-3 h-3" />
+                        <span>案件連携済み</span>
+                      </span>
+                    )}
                     {isDateReversed ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 px-2 py-0.5 rounded-md">
                         <AlertTriangle className="w-3 h-3" />
@@ -295,6 +382,7 @@ export default function ProjectHistoryEditor({
                     </label>
                     <input
                       type="text"
+                      list="career-industry-options"
                       value={proj.industry || ""}
                       onChange={(e) => updateProject(index, { industry: e.target.value })}
                       placeholder="例: 金融 / 製造 / SaaS / 人事"
@@ -339,6 +427,7 @@ export default function ProjectHistoryEditor({
                     </label>
                     <input
                       type="text"
+                      list="career-role-options"
                       value={proj.role_name || ""}
                       onChange={(e) => updateProject(index, { role_name: e.target.value })}
                       placeholder="例: PL / リードエンジニア / 営業主担当"
@@ -393,52 +482,38 @@ export default function ProjectHistoryEditor({
                   </div>
 
                   <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-bold text-slate-400 mr-1">IT工程:</span>
-                      {IT_PHASE_PRESETS.map((phase) => {
-                        const active = (proj.phases || []).includes(phase);
-                        return (
-                          <button
-                            key={phase}
-                            type="button"
-                            onClick={() => togglePhase(index, phase)}
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
-                              active
-                                ? "bg-indigo-600 text-white border-indigo-600"
-                                : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-300"
-                            }`}
-                          >
-                            {phase}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {phaseGroups.map((group, groupIdx) => {
+                      const style = GROUP_PILL_STYLES[groupIdx % GROUP_PILL_STYLES.length];
+                      return (
+                        <div key={group.key} className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold text-slate-400 mr-1">
+                            {group.label}:
+                          </span>
+                          {group.phases.map((phase) => {
+                            const active = (proj.phases || []).includes(phase);
+                            return (
+                              <button
+                                key={phase}
+                                type="button"
+                                onClick={() => togglePhase(index, phase)}
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                  active ? style.active : style.inactive
+                                }`}
+                              >
+                                {phase}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] font-bold text-slate-400 mr-1">業務・非IT:</span>
-                      {NON_IT_PHASE_PRESETS.map((phase) => {
-                        const active = (proj.phases || []).includes(phase);
-                        return (
-                          <button
-                            key={phase}
-                            type="button"
-                            onClick={() => togglePhase(index, phase)}
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
-                              active
-                                ? "bg-sky-600 text-white border-sky-600"
-                                : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-sky-300"
-                            }`}
-                          >
-                            {phase}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* 自由追加済みチップ */}
+                    {/* 自由追加・既存設定チップ */}
                     {customPhases.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-bold text-slate-400 mr-1">自由追加:</span>
+                        <span className="text-[10px] font-bold text-slate-400 mr-1">
+                          自由追加・既存設定:
+                        </span>
                         {customPhases.map((phase) => (
                           <span
                             key={phase}
@@ -504,6 +579,17 @@ export default function ProjectHistoryEditor({
         confirmLabel="削除する"
         variant="danger"
       />
+
+      <datalist id="career-industry-options">
+        {industryOptions.map((opt) => (
+          <option key={opt.id} value={opt.label} />
+        ))}
+      </datalist>
+      <datalist id="career-role-options">
+        {roleOptions.map((opt) => (
+          <option key={opt.id} value={opt.label} />
+        ))}
+      </datalist>
     </div>
   );
 }

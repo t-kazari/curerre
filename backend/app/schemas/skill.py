@@ -89,6 +89,11 @@ class UserSkillSummary(BaseModel):
     level: int
     total_point: Optional[int] = None
     checked_item_ids: Optional[List[int]] = None
+    endorsed_level: Optional[int] = None
+    endorsed_by_name: Optional[str] = None
+    endorsed_at: Optional[datetime] = None
+    endorsement_note: Optional[str] = None
+    pending_endorsement_id: Optional[int] = None
 
 
 class SkillCategoryCreate(BaseModel):

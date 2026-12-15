@@ -1,14 +1,17 @@
 from fastapi import FastAPI
 
 from . import (
+    admin,
     analytics,
     auth,
     bookmarks,
     career,
     cms,
     events,
+    growth,
     knowledge,
     lms,
+    master,
     matrix,
     mcp,
     notifications,
@@ -40,3 +43,6 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(career.router)
     app.include_router(mcp.router)
     app.include_router(projects.router)
+    app.include_router(admin.router)
+    app.include_router(master.router)
+    app.include_router(growth.router)

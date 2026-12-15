@@ -125,9 +125,14 @@ class UserSkill(Base):
     skill_id = Column(Integer, ForeignKey("skill.id", ondelete="CASCADE"), nullable=False)
     total_point = Column(Integer, nullable=False, default=0)
     level = Column(Integer, nullable=False, default=1)
+    endorsed_level = Column(Integer, nullable=True)
+    endorsed_by_id = Column(Integer, ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True)
+    endorsed_at = Column(DateTime, nullable=True)
+    endorsement_note = Column(Text, nullable=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
-    user = relationship("User", back_populates="user_skills")
+    user = relationship("User", foreign_keys=[user_id], back_populates="user_skills")
+    endorsed_by = relationship("User", foreign_keys=[endorsed_by_id])
     skill = relationship("Skill", back_populates="user_skills")
 
 

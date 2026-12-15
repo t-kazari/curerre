@@ -2,6 +2,18 @@ import { request } from "./client";
 import type { UserCertification, UserSkillSummary } from "./skills";
 import type { OnboardingStatus, SupervisorSimple, UserAssignmentSummary, UserBadge } from "./types/common";
 
+declare module "./skills" {
+  interface UserSkillSummary {
+    endorsed_level?: number | null;
+    endorsed_by_name?: string | null;
+    endorsed_at?: string | null;
+    endorsement_note?: string | null;
+    pending_endorsement_id?: number | null;
+  }
+}
+
+export type { UserSkillSummary };
+
 export interface MentorGratitude {
   id: number;
   sender_id: number;
@@ -15,6 +27,7 @@ export interface MentorGratitude {
 export interface UserPublicProfile {
   id: number;
   name: string;
+  name_kana?: string | null;
   email: string;
   role: string;
   department?: string;
@@ -38,6 +51,10 @@ export interface UserPublicProfile {
 
 export async function fetchUsers(): Promise<SupervisorSimple[]> {
   return request<SupervisorSimple[]>("/api/users");
+}
+
+export async function fetchDepartments(): Promise<string[]> {
+  return request<string[]>("/api/users/departments");
 }
 
 export async function fetchUserProfile(targetId: number, viewerId: number): Promise<UserPublicProfile> {

@@ -15,6 +15,7 @@ import ProjectFormModal from "@/components/projects/ProjectFormModal";
 import AssignmentFormModal from "@/components/projects/AssignmentFormModal";
 import { ConfirmDialog, LoadingState } from "@/components/ui";
 import { AccountTreeTab } from "@/features/projects/components/AccountTreeTab";
+import { CandidateMatchModal } from "@/features/projects/components/CandidateMatchModal";
 import { CrossProjectTab } from "@/features/projects/components/CrossProjectTab";
 import { MyProjectsView } from "@/features/projects/components/MyProjectsView";
 import { ProjectsKpiGrid } from "@/features/projects/components/ProjectsKpiGrid";
@@ -175,6 +176,7 @@ export default function ProjectsPage() {
               onEditAccount={vm.openEditAccountModal}
               onDeleteAccount={(acc) => void vm.handleDeleteAccount(acc)}
               onNewProjectForAccount={(accId) => vm.openNewProjectModal(accId)}
+              onOpenMatching={vm.openMatchingModal}
               onAddAssignment={vm.openNewAssignmentModal}
               onEditProject={vm.openEditProjectModal}
               onDeleteProject={(proj) => void vm.handleDeleteProject(proj)}
@@ -205,6 +207,7 @@ export default function ProjectsPage() {
               onChangeFilterSkillId={vm.setFilterSkillId}
               expandedProjects={vm.expandedProjects}
               onToggleProjectExpanded={vm.toggleProjectExpanded}
+              onOpenMatching={vm.openMatchingModal}
               onAddAssignment={vm.openNewAssignmentModal}
               onEditProject={vm.openEditProjectModal}
               onDeleteProject={(proj) => void vm.handleDeleteProject(proj)}
@@ -256,10 +259,16 @@ export default function ProjectsPage() {
             isOpen={vm.assignmentModalOpen}
             project={vm.assignmentProject}
             initialAssignment={vm.editingAssignment}
-            memberUtilizations={vm.dashboard?.member_utilizations || []}
+            memberUtilizations={vm.assignmentMemberUtilizations}
             viewerId={vm.currentUser?.id || 0}
-            onClose={() => vm.setAssignmentModalOpen(false)}
+            onClose={vm.closeAssignmentModal}
             onSaved={vm.loadData}
+          />
+          <CandidateMatchModal
+            open={vm.matchingModalOpen}
+            project={vm.matchingProject}
+            onClose={vm.closeMatchingModal}
+            onAssignCandidate={vm.openAssignmentFromMatching}
           />
         </>
       ) : (

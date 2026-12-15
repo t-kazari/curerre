@@ -107,14 +107,14 @@ export default function Navbar() {
     <>
       <header className="bg-white/85 dark:bg-[#0b0f17]/85 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.08] sticky top-0 z-50 transition-colors">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between h-16 items-center gap-4 xl:gap-6">
+          <div className="flex justify-between h-16 items-center gap-3 xl:gap-5">
             {/* 左側：モバイルハンバーガー ＋ ロゴ ＋ メインナビ */}
-            <div className="flex items-center gap-3 lg:gap-4 xl:gap-6 min-w-0">
-              {/* モバイル・タブレット用ハンバーガーボタン (< lg) */}
+            <div className="flex items-center gap-3 xl:gap-5 min-w-0 flex-1 overflow-visible">
+              {/* モバイル・タブレット・小型ラップトップ用ハンバーガーボタン (< xl) */}
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen((prev) => !prev)}
-                className="lg:hidden p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="xl:hidden p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                 aria-label={mobileMenuOpen ? "メニューを閉じる" : "メニューを開く"}
                 aria-expanded={mobileMenuOpen}
               >
@@ -129,11 +129,11 @@ export default function Navbar() {
                   <span className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
                     Currere
                   </span>
-                  <span className="hidden xl:inline text-xs text-slate-400 font-mono">
-                    v2.0
+                  <span className="hidden 2xl:inline text-xs text-slate-400 font-mono">
+                    v2.3
                   </span>
                 </div>
-                <span className="hidden sm:inline-block lg:hidden text-xs text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-md font-medium">
+                <span className="hidden sm:inline-block xl:hidden text-xs text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-md font-medium whitespace-nowrap">
                   キャリア＆ナレッジハブ
                 </span>
               </Link>
@@ -149,7 +149,7 @@ export default function Navbar() {
             </div>
 
             {/* 右側：ユーティリティ & ユーザープロフィール */}
-            <div className="flex items-center gap-2 xl:gap-3 shrink-0 lg:pl-4 lg:ml-1 lg:border-l lg:border-slate-200/80 dark:lg:border-slate-800">
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 pl-2 xl:pl-4 border-l border-transparent xl:border-slate-200/80 dark:xl:border-slate-800">
               {/* ダークモード切り替えボタン */}
               <button
                 onClick={toggleTheme}

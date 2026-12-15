@@ -34,11 +34,11 @@
 | :--- | :--- | :--- |
 | 📄 **[第1部: 概要・導入提案書](docs/01_executive_proposal.md)** | 経営層・役員・上司 | 課題解決ストーリー、コア価値、業務経歴書＆アカウント・案件稼働管理＆AI連携による業務効率化、2つのクラウド運用モード（PoC 0円／本番永続化）、15分実演シナリオ |
 | 📘 **[第2部: 操作・利用マニュアル](docs/02_user_manual.md)** | 全社員・営業・管理職・管理者 | ロール別（一般社員／営業／管理職／作成者／管理者）操作手順、初回オンボーディング、業務経歴書出力、アカウント＆案件・稼働管理、PAT発行、承認レビュー手順、FAQ |
-| 🛠 **[第3部: 技術設計・運用保守書](docs/03_technical_specification.md)** | 開発者・インフラ運用者 | 3コンテナ＋Cloud SQL＋GCS アーキテクチャ（Mermaid）、**モジュラーコード構成（BE層別分割・FE Vertical Slice）**、全44テーブル設計、主要API、5ロールRBAC＋再帰上長・**JWT DI統一＆IDOR対策**、PAT・公開安全ガード、デプロイ手順 |
+| 🛠 **[第3部: 技術設計・運用保守書](docs/03_technical_specification.md)** | 開発者・インフラ運用者 | 3コンテナ＋Cloud SQL＋GCS アーキテクチャ（Mermaid）、**モジュラーコード構成（BE層別分割・FE Vertical Slice）**、全49テーブル設計、主要API、5ロールRBAC＋再帰上長・**JWT DI統一＆IDOR対策**、監査ログ、成長支援・承認フロー、マスタ管理API |
 | 🤖 **[第4部: リモートMCP ＆ スキル活用ガイド](docs/04_mcp_and_skills_guide.md)** | 開発者・AI利用者・承認者 | Antigravity / Claude Code からの PAT 接続手順、全15 MCPツール仕様、公開安全ガード、`/admin/reviews` 承認運用、公式スキルの配布方法 |
 | ⚡ **[公式AIスキル: `currere-mcp-authoring`](.agents/skills/currere-mcp-authoring/SKILL.md)** | AIエージェント利用者 | 社外秘サニタイズルールの強制と、技術記事・スニペット・学習コース案の安全な下書き作成標準手順 |
-| 📊 **[導入提案スライド (PowerPoint)](docs/Currere_Executive_Presentation.pptx)** | 経営層・役員・上司 | **全17スライド Ver 2.1.0（16:9ワイド画面・2026年12月改訂）**。4課題、自律循環サイクル、オンボーディング＆4タブUX、業務経歴書＆マスキング出力、**アカウント＆案件・稼働管理**、LMS、リモートFastMCP＆公開安全ガード、永続化コスト比較、15分実演シナリオ、ロードマップ |
-| 📗 **[Webアプリケーション仕様書 (Excel)](docs/Currere_Web_Application_Specification.xlsx)** | 社内展開・情シス・開発受託 | **全7シート Ver 2.2.0（Meiryo UI・2026年12月改訂）**。表紙・改訂履歴、3コンテナ＆モジュラーアーキテクチャ概要、全機能一覧、画面一覧（全21画面）、DB定義書（全44テーブル一覧＋物理定義）、API/MCP仕様書、5ロール権限マトリクス（RBAC） |
+| 📊 **[導入提案スライド (PowerPoint)](docs/Currere_Executive_Presentation.pptx)** | 経営層・役員・上司 | **全17スライド Ver 2.3.0（16:9ワイド画面・2026年12月改訂）**。4課題、自律循環サイクル、オンボーディング＆4タブUX、業務経歴書（自動同期・提案バンドル出力）、**アカウント＆案件・要員マッチング**、**1on1・目標・上長スキル承認**、統一マスタ＆ライフサイクル統制、リモートFastMCP、永続化コスト比較 |
+| 📗 **[Webアプリケーション仕様書 (Excel)](docs/Currere_Web_Application_Specification.xlsx)** | 社内展開・情シス・開発受託 | **全7シート Ver 2.3.0（Meiryo UI・2026年12月改訂）**。表紙・改訂履歴、3コンテナ＆モジュラーアーキテクチャ概要、全機能一覧、画面一覧（全25画面）、DB定義書（全49テーブル一覧＋物理定義）、API/MCP仕様書、5ロール権限マトリクス（RBAC） |
 
 ---
 
@@ -54,46 +54,60 @@
 - **3階層LMS (`/courses`, `/courses/[courseId]`)**: 大コース（トラック）➔ コース ➔ 単元（Markdown・動画・スライド）➔ 修了クイズ。合格時は祝福演出とともに社内認定バッジを付与し、連動するスキル項目へ自動加点・レベルアップします。
 - **コース作成・編集CMS (`/admin/courses`, `/admin/courses/[courseId]/edit`)**: 左右プレビュー付きコース設定、Markdown単元エディタ、正解ハイライト付きクイズビルダー、履歴保護のためのアーカイブ管理を搭載。
 
-### (3) 業務経歴書管理 ＆ Excel / PDF ワンクリック出力（全階層上長・営業連携）
-- **マイダッシュボード第4タブ (`/?tab=career`) ＆ メンバー別経歴書 (`/career/[userId]`)**: 自己PR、スキル別経験年数、参画プロジェクト実績を一元管理し、Currere のスキル・資格データと連動します。
-- **イニシャルマスキング ＆ 帳票出力**: 顧客提案向けにワンクリックでイニシャルマスキングを切り替え（氏名→イニシャル、住所→都道府県のみ、生年月日/最寄駅非表示、学歴維持、DLファイル名から実名排除）。**Excel（2シート：自己PR＆スキル / 案件経歴一覧）** および **PDF（日本語IPAゴシック対応）** を直接ダウンロード可能です。
+### (3) 業務経歴書管理 ＆ 自動差分同期・提案バンドル出力（全階層上長・営業連携）
+- **マイダッシュボード第4タブ (`/?tab=career`) ＆ メンバー別経歴書 (`/career/[userId]`)**: 自己PR（自動ドラフト生成機能付き）、スキル別経験年数、参画プロジェクト実績を一元管理し、Currere のスキル・資格データと連動（2.5秒デバウンス自動保存）。
+- **参画案件 × 経歴書 自動差分同期 (`sync-preview` / `sync-assignments`)**:Currere でアサインされている案件の期間・担当工程・使用技術との差分を自動検出し、ワンクリック同期が可能（顧客実名・アカウント名は非転記）。
+- **イニシャルマスキング ＆ 個別/ZIPバンドル出力**: 顧客提案向けにワンクリックでイニシャルマスキングを切り替え（氏名→イニシャル、住所→都道府県のみ、生年月日非表示、学歴・最寄り駅維持、DLファイル名から実名排除）。**Excel（2シート）/ PDF** の単体出力に加え、`/talent` から複数候補者をカートに選んで **提案用 ZIP バンドル** を一括ダウンロードできます。
 - **厳格な閲覧範囲・編集権限**: 本人・再帰的全階層上長（循環対策BFS）・管理者（`admin`）・営業担当（`sales`）が閲覧でき、編集は本人と `admin` 代理編集のみ許可されます（他メンバー閲覧時は誤送信防止のためマスキングONを初期値）。
 
 ### (4) リモート FastMCP サーバ連携 ＆ 公開安全ガード・統合承認レビュー
 - **独立リモート MCP コンテナ (`currere-mcp`)**: Antigravity や Claude Code などから PAT（`currere_pat_...`）認証で接続し、社内ナレッジ（記事・スニペット・コース）の横断検索と下書き作成を実行可能（全15ツール・`stateless_http=True`）。
 - **公開安全ガード（二重ロック）**: MCP サーバ側に本公開・削除ツールを置かず、バックエンド API 側でもハードコードで非公開（`is_published=False` / `is_public=False`）を強制。公開済みや他者下書きの更新も遮断します。
-- **APIトークン管理 (`/settings/mcp`) ＆ 統合承認レビュー (`/admin/reviews`)**: 1人最大5本・有効期限1〜365日（無期限不可・SHA-256ハッシュ保存）のPAT発行と接続スニペットコピーに対応。承認者（`manager` / `admin`）は未公開下書きを横断確認して1クリック公開でき、承認時は作成者へアプリ内通知が自動送信されます。
+- **AI連携キー (PAT) 管理 (`/settings/mcp`) ＆ 統合承認レビュー (`/admin/reviews`)**: 1人最大5本・有効期限1〜365日（無期限不可・SHA-256ハッシュ保存）のPAT発行と接続スニペットコピーに対応。承認者（`manager` / `admin`）は未公開下書きを横断確認して1クリック公開でき、承認時は作成者へアプリ内通知が自動送信されます。
 
-### (5) アカウント ＆ 案件・現場参画管理（1:N階層・稼働率・経歴書連携） ★NEW
-- **アカウント (1) ➔ 案件 (N) ➔ アサイン (N:N) 階層管理 (`/projects`)**: 顧客アカウント（自社案件用 `自社（社内）` を含む）と配下案件を1対多で管理し、アカウント側・案件側の双方に独立した **4段階重要度（`S` / `A` / `B` / `C`）**、複数技術（スキルマスタ＋カスタムタグ）、契約形態別金額（SES/派遣単価、請負受注額/社内予算）を設定できます。
-- **N:N 兼務稼働率 ＆ リリース予定アラート**: 複数案件への並行アサインと稼働率（%）合算を行い、100%超の高負荷（過負荷）アラート、0%待機、60日以内リリース予定を一覧化します。営業・管理職・管理者は `/talent` の空き状況フィルタ（待機・空きあり・満稼働・高負荷・リリース予定）からも要員探索できます。
-- **厳格な権限境界 ＆ 業務経歴書ワンクリック取り込み**: 一般社員・作成者はマイダッシュボード「参画中の案件」カードおよび `/projects` で自身の参画先と作業メモ・担当フェーズを編集でき、ワンクリックで業務経歴書へ取り込み可能（**顧客実名・アカウント名は転記しない**安全設計）。重要度（S/A/B/C）・単価・社内向けメモはバックエンドAPIレベルで管理系ロール以外に秘匿されます。
+### (5) アカウント ＆ 案件・要員マッチング・現場参画管理（1:N階層・稼働率） ★NEW
+- **アカウント (1) ➔ 案件 (N) ➔ アサイン (N:N) 階層管理 (`/projects`)**: 顧客企業および `自社（社内）` をアカウント管理し、配下案件を1対多で管理。双方に独立した **4段階重要度（`S` / `A` / `B` / `C`）**、必須スキル水準（`required_level`・`is_mandatory`）、カスタム技術タグ、契約形態別金額を設定できます。
+- **要員マッチングエンジン (`/projects` 候補者検索モーダル)**: 案件の必要スキル・稼働空き状況をもとに全社員を **100点満点でスコアリング** し、適合候補者と不足スキルを補う推奨 LMS コースを自動提示します。
+- **N:N 兼務稼働率 ＆ リリース予定アラート**: 複数案件への並行アサインと稼働率（%）合算を行い、100%超の高負荷（過負荷）アラート、0%待機、60日以内リリース予定を一覧化。営業・管理職・管理者は `/talent` の空き状況フィルタからも要員探索できます。
+- **厳格な権限境界**: 一般社員・作成者はマイダッシュボード「参画中の案件」カードおよび `/projects` で自身の参画先アカウント名と作業メモ・担当フェーズのみ編集でき、重要度・単価・社内向けメモはバックエンドAPIレベルで秘匿されます。
 
-### (6) 社内ナレッジ＆スニペット・勉強会・組織分析・認証管理
-- **ナレッジハブ (`/knowledge`)**: Markdown 技術記事（いいね・タグ・ランキング・画像アップロード（GCS/ローカル自動切替））、コードスニペット共有、ブックマーク。
-- **勉強会イベント＆グループ (`/events`)**: 有志勉強会・LT会の企画、参加登録、グループコミュニティ管理。
-- **タレント検索 (`/talent`) ＆ 組織分析 (`/analytics`, `/admin/matrix`, `/supervisors`, `/admin/skills`)**: 300msデバウンス検索、空き状況・参画案件フィルタ（管理系限定）、メンター感謝バッジ（ピアボーナス）、全社受講進捗マトリクス＆CSV出力、N:N上長リレーション設定、スキル定義マスタ管理、ヘッダーからのパスワード変更機能を備えています。
+### (6) 1on1ログ・OKR目標設定・上長スキル承認 ＆ 統制機能（ライフサイクル・監査・マスタ管理） ★NEW
+- **成長支援ハブ (`/growth`)**:
+  - **目標管理（OKR風）**: 四半期・年度等の目標と進捗率(%)、連動スキルを管理。
+  - **1on1ログ**: 定期面談の日時・アジェンダ・アクションアイテムを本人と再帰的上長・`admin` 間で記録共有（**営業担当を含む他者には一切非開示**）。
+  - **上長スキル承認ワークフロー**: 自己評価とは別に「上長承認済み（`endorsed`）」ステータスを付与し、人材評価・提案時の信頼性を向上。
+- **社員ライフサイクル ＆ 監査ログ (`/admin/users`, `/admin/audit-logs`)**:
+  - 社員新規登録（ヨミガナ `name_kana` 対応）・ロール/部署変更・有効化、および退職時の **PAT 自動即時失効＆参画アサイン自動終了** を一括処理。各種管理操作は監査ログへ記録され、フィルタ・CSV 出力できます。
+- **統一マスタ管理 (`/admin/masters`)**:
+  - **部署**（名称変更時の社員部署一括更新対応）・**保有資格**・**ラーニングトラック**（配下コース順序編集）・**勉強会グループ**・**担当工程/業種/現場役割名** の5タブ6領域をノーコードで CRUD 管理し、各登録フォームの候補へ即時反映します（`manager` / `admin` 保護）。
+
+### (7) 社内ナレッジ＆スニペット・勉強会・組織分析（全職種対応）
+- **ナレッジハブ (`/knowledge`)**: 非IT職種（営業・バックオフィス等）向けテンプレートや汎用カテゴリ/タグを含む Markdown 技術記事（いいね・ランキング・画像アップロード）、コードスニペット共有（`javascript` / `html` / `json` 等対応）、ブックマーク。
+- **勉強会イベント＆グループ (`/events`)**: 有志勉強会・LT会・交流会（`other`）等の企画、参加登録、グループコミュニティ管理。
+- **タレント検索 (`/talent`) ＆ 組織分析 (`/analytics`, `/admin/matrix`, `/supervisors`, `/admin/skills`)**: 300msデバウンス検索、ヨミガナ検索、空き状況・参画案件フィルタ、提案用経歴書ZIPバンドル出力、メンター感謝バッジ（ピアボーナス）、動的カテゴリ別部署スキル平均テーブル、全社受講進捗マトリクス＆CSV出力、N:N上長リレーション設定、スキル定義マスタ管理。
 
 ---
 
 ## 🏗 アーキテクチャ ＆ データベース設計
 
 - **フロントエンド (`currere-frontend`)**: Next.js 16 (App Router, Standalone), React 19, TypeScript, Tailwind CSS v4, Recharts, Canvas-Confetti, Lucide React（実行時 `BACKEND_URL` 参照の Route Handler プロキシ経由で API・画像を中継）
-  - モジュラー構成：`src/lib/api/`（`client.ts`＋13ドメイン＋互換バレル）、`src/lib/auth/rbac.ts`、`src/context/{User,Theme,Toast}Context.tsx`、`src/components/{ui,shared,layout}/`、`src/features/`（8ドメインの Vertical Slice）
+  - モジュラー構成：`src/lib/api/`（`client.ts`＋`types/common.ts`＋ドメインモジュール計19ファイル＋互換バレル）、`src/lib/auth/rbac.ts`、`src/context/{User,Theme,Toast}Context.tsx`、`src/components/{ui,shared,layout}/`、`src/features/`（12ドメインの Vertical Slice、`admin-masters` / `admin-users` / `admin-audit` / `growth` 含む）
 - **バックエンド (`currere-backend`)**: FastAPI (Python 3.12), SQLAlchemy 2.0, Pydantic v2, Uvicorn, `openpyxl`, `reportlab`
-  - 層別ドメイン分割：`app/main.py`（118行）＋ `app/core/`（7モジュール）＋ `app/models/`（9ドメイン・44テーブル）＋ `app/schemas/`（16ドメイン）＋ `app/services/shared/`（循環排除共通層）＋ `app/services/`（16ドメイン）＋ `app/routers/`（17ドメイン）＋ `app/seeds/`（7ドメイン）
+  - 層別ドメイン分割：`app/main.py`＋`app/core/`（7モジュール）＋`app/models/`（11ドメイン・49テーブル）＋`app/schemas/`（19ドメイン）＋`app/services/shared/`（循環排除共通層5モジュール）＋`app/services/`（19ドメイン）＋`app/routers/`（20ドメイン）＋`app/seeds/`（9ドメイン）
 - **リモート MCP (`currere-mcp`)**: FastMCP 4.2.7 (`streamable-http` / `stateless_http=True`), `httpx`, Starlette PAT認証ミドルウェア
 - **データベース ＆ ストレージ**:
   - 本番：Cloud SQL for PostgreSQL 16（`db-f1-micro` / Unixソケット接続）＋ Cloud Storage 非公開バケット ＋ Secret Manager
   - ローカル・PoC：SQLite 3 ＋ ローカルファイルシステム
-- **テーブル構成（全 44 テーブル・PostgreSQL予約語回避済み）**:
+- **テーブル構成（全 49 テーブル・PostgreSQL予約語回避済み）**:
   - **ユーザー・組織・通知**: `app_user`, `user_supervisor`, `audit_log`, `mentor_gratitude`, `user_notification`, `user_bookmark`
+  - **マスタ管理**: `department`, `master_option`（担当工程・業種・役割名）
   - **スキル・職種・資格・履歴**: `job_type`, `job_type_skill`, `skill_category`, `skill`, `skill_item`, `skill_threshold`, `user_skill_item`, `user_skill`, `user_skill_history`, `certification`, `user_certification`
   - **LMS・バッジ**: `learning_track`, `learning_track_course`, `course`, `lesson`, `course_quiz`, `quiz_question`, `quiz_choice`, `user_lesson_progress`, `user_course_progress`, `user_quiz_attempt`, `badge`, `user_badge`
   - **ナレッジ・勉強会**: `article`, `article_like`, `code_snippet`, `study_group`, `study_group_member`, `study_event`, `study_event_participant`
   - **業務経歴書**: `user_career_profile`, `user_career_skill`, `user_project_history`
   - **MCP 認証**: `user_api_token`
   - **現場・案件管理**: `client_account`, `project`, `project_skill`, `project_assignment`
+  - **成長支援（1on1・目標・スキル承認）**: `user_goal`, `one_on_one_log`, `skill_endorsement_request`
 
 ---
 

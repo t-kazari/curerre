@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM モデル群（全44テーブル・固定順ロード＆後方互換 re-export）"""
+"""SQLAlchemy ORM モデル群（全49テーブル・固定順ロード＆後方互換 re-export）"""
 
 from app.models.user import (
     User,
@@ -62,6 +62,15 @@ from app.models.project import (
     ProjectSkill,
     ProjectAssignment,
 )
+from app.models.growth import (
+    UserGoal,
+    OneOnOneLog,
+    SkillEndorsementRequest,
+)
+from app.models.master import (
+    Department,
+    MasterOption,
+)
 
 __all__ = [
     "User",
@@ -108,4 +117,9 @@ __all__ = [
     "Project",
     "ProjectSkill",
     "ProjectAssignment",
+    "UserGoal",
+    "OneOnOneLog",
+    "SkillEndorsementRequest",
+    "Department",
+    "MasterOption",
 ]

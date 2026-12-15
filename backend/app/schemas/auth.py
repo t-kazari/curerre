@@ -12,6 +12,7 @@ class LoginRequest(BaseModel):
 class AuthUserResponse(BaseModel):
     id: int
     name: str
+    name_kana: Optional[str] = None
     email: str
     role: str
     department: Optional[str] = None

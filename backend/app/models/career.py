@@ -66,6 +66,12 @@ class UserProjectHistory(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_assignment_id = Column(
+        Integer,
+        ForeignKey("project_assignment.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     sort_order = Column(Integer, nullable=False, default=0)
     start_ym = Column(String(7), nullable=False)  # YYYY-MM
     end_ym = Column(String(7), nullable=True)  # YYYY-MM (NULL = 現在)

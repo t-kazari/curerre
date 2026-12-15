@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -41,6 +41,7 @@ class ProjectHistoryInput(BaseModel):
     role_name: Optional[str] = None
     team_size: Optional[str] = None
     phases: List[str] = []
+    source_assignment_id: Optional[int] = None
 
 
 class ProjectHistoryResponse(ProjectHistoryInput):
@@ -96,3 +97,56 @@ class CareerSheetResponse(BaseModel):
     currere_skills: List[CurrereLinkedSkillCandidate] = []
     certifications: List[UserCertificationResponse] = []
     projects: List[ProjectHistoryResponse] = []
+
+
+class CareerSyncAssignmentPreview(BaseModel):
+    assignment_id: int
+    project_id: int
+    project_name: str
+    assignment_status: str
+    status: Literal["new", "outdated", "synced"]
+    existing_history_id: Optional[int] = None
+    changed_fields: List[str] = []
+    proposed: ProjectHistoryInput
+
+
+class CareerSyncSuggestedSkill(BaseModel):
+    skill_id: int
+    skill_name: str
+    category_name: str = ""
+    currere_level: Optional[int] = None
+    suggested_experience_years: float = 0.5
+    source_project_names: List[str] = []
+
+
+class CareerSyncPreviewResponse(BaseModel):
+    user_id: int
+    new_count: int = 0
+    outdated_count: int = 0
+    synced_count: int = 0
+    assignments: List[CareerSyncAssignmentPreview] = []
+    suggested_skills: List[CareerSyncSuggestedSkill] = []
+
+
+class CareerSyncAssignmentsRequest(BaseModel):
+    assignment_ids: Optional[List[int]] = None
+    sync_skills: bool = True
+
+
+class CareerPrDraftResponse(BaseModel):
+    draft_text: str
+
+
+class CareerBundleExportRequest(BaseModel):
+    user_ids: List[int] = Field(..., min_length=1, max_length=20)
+    format: str = "xlsx"
+    masked: bool = True
+    project_id: Optional[int] = None
+
+    @field_validator("format")
+    @classmethod
+    def _validate_format(cls, v: str) -> str:
+        norm = (v or "xlsx").strip().lower()
+        if norm not in ("xlsx", "pdf"):
+            raise ValueError("出力形式は xlsx または pdf を指定してください")
+        return norm

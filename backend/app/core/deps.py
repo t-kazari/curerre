@@ -46,7 +46,10 @@ def get_current_user_optional(
         return None
     if user_id is None:
         return None
-    return db.query(models.User).filter(models.User.id == user_id).first()
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if user is None or not user.is_active:
+        return None
+    return user
 
 
 def get_current_user(
@@ -70,6 +73,12 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="認証ユーザーが見つかりません。再ログインしてください。",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="このアカウントは無効化されています。",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
@@ -154,6 +163,12 @@ def get_mcp_pat_context(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="トークンに紐づくユーザーが見つかりません。",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="このアカウントは無効化されています。",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

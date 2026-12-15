@@ -1,4 +1,10 @@
-import { request } from "./client";
+import {
+  ApiError,
+  getApiBase,
+  getAuthHeaders,
+  parseFilenameFromDisposition,
+  request,
+} from "./client";
 import type { CareerProjectItem } from "./career";
 
 export type ProjectImportance = "S" | "A" | "B" | "C";
@@ -15,6 +21,82 @@ export interface ProjectSkillItem {
   skill_id: number;
   skill_name: string;
   category_name: string;
+  required_level?: number;
+  is_mandatory?: boolean;
+}
+
+export interface ProjectSkillRequirementInput {
+  skill_id: number;
+  required_level: number;
+  is_mandatory: boolean;
+}
+
+export interface CandidateSkillMatchItem {
+  skill_id: number;
+  skill_name: string;
+  category_name: string;
+  required_level: number;
+  current_level: number;
+  is_mandatory: boolean;
+  gap: number;
+}
+
+export interface CandidateRecommendedCourse {
+  id: number;
+  title: string;
+  skill_id: number;
+  skill_name: string;
+  difficulty_level: string;
+  estimated_minutes: number;
+}
+
+export interface CandidateScoreBreakdown {
+  mandatory_skill_score: number;
+  preferred_skill_score: number;
+  availability_score: number;
+  profile_score: number;
+}
+
+export interface ProjectCandidateItem {
+  user_id: number;
+  user_name: string;
+  email: string;
+  department?: string | null;
+  role: string;
+  score: number;
+  score_breakdown: CandidateScoreBreakdown;
+  availability_status: "bench" | "partial" | "full" | "overloaded" | string;
+  total_allocation_pct: number;
+  nearest_release_date?: string | null;
+  is_releasing_soon: boolean;
+  is_already_assigned: boolean;
+  matched_skills: CandidateSkillMatchItem[];
+  gap_skills: CandidateSkillMatchItem[];
+  recommended_courses: CandidateRecommendedCourse[];
+  reasons: string[];
+  certification_count: number;
+  career_history_count: number;
+}
+
+export interface ProjectCandidatesResponse {
+  project_id: number;
+  project_name: string;
+  total_candidates: number;
+  candidates: ProjectCandidateItem[];
+}
+
+export interface ProjectCandidatesQuery {
+  min_score?: number;
+  availability?: string;
+  include_assigned?: boolean;
+  limit?: number;
+}
+
+export interface ProposalBundleExportPayload {
+  user_ids: number[];
+  format?: "xlsx" | "pdf";
+  masked?: boolean;
+  project_id?: number | null;
 }
 
 export interface ProjectAssignmentItem {
@@ -185,6 +267,7 @@ export interface ProjectPayload {
   sales_owner_id?: number | null;
   manager_id?: number | null;
   skill_ids: number[];
+  skill_requirements?: ProjectSkillRequirementInput[] | null;
   custom_technologies: string[];
   environment?: string | null;
   description?: string | null;
@@ -363,4 +446,73 @@ export async function importAssignmentToCareerSheetApi(
       method: "POST",
     }
   );
+}
+
+export async function fetchProjectCandidatesApi(
+  projectId: number,
+  params?: ProjectCandidatesQuery
+): Promise<ProjectCandidatesResponse> {
+  const search = new URLSearchParams();
+  if (params?.min_score !== undefined) {
+    search.set("min_score", String(params.min_score));
+  }
+  if (params?.availability) {
+    search.set("availability", params.availability);
+  }
+  if (params?.include_assigned !== undefined) {
+    search.set("include_assigned", params.include_assigned ? "true" : "false");
+  }
+  if (params?.limit !== undefined) {
+    search.set("limit", String(params.limit));
+  }
+  const q = search.toString();
+  return request<ProjectCandidatesResponse>(
+    q ? `/api/projects/${projectId}/candidates?${q}` : `/api/projects/${projectId}/candidates`
+  );
+}
+
+export async function downloadProposalBundleZipApi(
+  payload: ProposalBundleExportPayload
+): Promise<void> {
+  const res = await fetch(`${getApiBase()}/api/career-sheets/export-bundle`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify({
+      user_ids: payload.user_ids,
+      format: payload.format ?? "xlsx",
+      masked: payload.masked ?? true,
+      project_id: payload.project_id ?? null,
+    }),
+  });
+
+  if (!res.ok) {
+    let detail = res.statusText || "営業提案バンドルZIPのダウンロードに失敗しました";
+    try {
+      const err = await res.json();
+      if (err && typeof err.detail === "string" && err.detail) {
+        detail = err.detail;
+      }
+    } catch {
+      // JSON でないレスポンスは statusText へフォールバック
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  const blob = await res.blob();
+  const filename = parseFilenameFromDisposition(
+    res.headers.get("Content-Disposition"),
+    "currere_proposal_bundle.zip"
+  );
+
+  const objectUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
 }

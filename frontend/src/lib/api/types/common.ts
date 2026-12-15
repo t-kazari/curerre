@@ -8,6 +8,7 @@ export type OnboardingStatus = "not_started" | "skipped" | "completed";
 export interface SupervisorSimple {
   id: number;
   name: string;
+  name_kana?: string | null;
   email: string;
   department?: string;
   role: string;

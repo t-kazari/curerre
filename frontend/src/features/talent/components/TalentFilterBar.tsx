@@ -9,6 +9,7 @@ interface TalentFilterBarProps {
   onChangeKeyword: (value: string) => void;
   selectedDepartment: string;
   onChangeDepartment: (value: string) => void;
+  departments: string[];
   selectedCertId: number | "";
   onChangeCertId: (value: number | "") => void;
   certifications: Certification[];
@@ -30,6 +31,7 @@ export function TalentFilterBar({
   onChangeKeyword,
   selectedDepartment,
   onChangeDepartment,
+  departments,
   selectedCertId,
   onChangeCertId,
   certifications,
@@ -55,7 +57,7 @@ export function TalentFilterBar({
             type="text"
             value={keyword}
             onChange={(e) => onChangeKeyword(e.target.value)}
-            placeholder="社員名、部署、キャリア志向で検索 (自動検索)..."
+            placeholder="社員名、ヨミガナ、部署、キャリア志向で検索 (自動検索)..."
             className="w-full pl-9 pr-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white dark:bg-slate-900"
           />
         </div>
@@ -68,10 +70,11 @@ export function TalentFilterBar({
             className="w-full py-2.5 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white dark:bg-slate-900"
           >
             <option value="">すべての部署</option>
-            <option value="第一システム開発部">第一システム開発部</option>
-            <option value="クラウド推進部">クラウド推進部</option>
-            <option value="システム開発本部">システム開発本部</option>
-            <option value="人事情報システム部">人事情報システム部</option>
+            {departments.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
           </select>
         </div>
 

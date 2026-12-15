@@ -11,11 +11,13 @@ import {
   fetchSkillCategories,
   fetchCertifications,
   sendMentorGratitude,
+  downloadProposalBundleZipApi,
   UserPublicProfile,
   SkillCategory,
   Certification,
 } from "@/lib/api";
 import { useDebounce } from "@/hooks/useDebounce";
+import { request } from "@/lib/api/client";
 
 export function useTalentSearch() {
   const router = useRouter();
@@ -26,6 +28,7 @@ export function useTalentSearch() {
   const [talents, setTalents] = useState<UserPublicProfile[]>([]);
   const [categories, setCategories] = useState<SkillCategory[]>([]);
   const [certifications, setCertifications] = useState<Certification[]>([]);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   // 検索条件
@@ -57,6 +60,12 @@ export function useTalentSearch() {
   // 詳細モーダル表示中のユーザー
   const [activeUser, setActiveUser] = useState<UserPublicProfile | null>(null);
 
+  // 営業提案バンドルZIP 選択カート（管理系ロール向け）
+  const [selectedUserIds, setSelectedUserIds] = useState<number[]>([]);
+  const [bundleFormat, setBundleFormat] = useState<"xlsx" | "pdf">("xlsx");
+  const [bundleMasked, setBundleMasked] = useState<boolean>(true);
+  const [isExportingBundle, setIsExportingBundle] = useState<boolean>(false);
+
   // ピアボーナス（感謝バッジ）モーダル
   const [isGratitudeModalOpen, setIsGratitudeModalOpen] = useState(false);
   const [selectedBadgeType, setSelectedBadgeType] = useState("helpful");
@@ -66,12 +75,14 @@ export function useTalentSearch() {
 
   const loadFilterMasters = useCallback(async () => {
     try {
-      const [cats, certs] = await Promise.all([
+      const [cats, certs, depts] = await Promise.all([
         fetchSkillCategories(),
         fetchCertifications(),
+        request<string[]>("/api/users/departments").catch(() => []),
       ]);
       setCategories(cats);
       setCertifications(certs);
+      setDepartments(Array.isArray(depts) ? depts : []);
     } catch (e) {
       console.error("Failed to load filter masters:", e);
     }
@@ -168,6 +179,51 @@ export function useTalentSearch() {
     }
   };
 
+  const toggleSelectUser = useCallback(
+    (userId: number) => {
+      setSelectedUserIds((prev) => {
+        if (prev.includes(userId)) {
+          return prev.filter((id) => id !== userId);
+        }
+        if (prev.length >= 20) {
+          showToast("営業提案ZIPは最大20名まで一括出力できます", "error");
+          return prev;
+        }
+        return [...prev, userId];
+      });
+    },
+    [showToast]
+  );
+
+  const clearSelectedUsers = useCallback(() => {
+    setSelectedUserIds([]);
+  }, []);
+
+  const handleExportProposalBundle = useCallback(async () => {
+    if (selectedUserIds.length === 0) return;
+    setIsExportingBundle(true);
+    try {
+      await downloadProposalBundleZipApi({
+        user_ids: selectedUserIds,
+        format: bundleFormat,
+        masked: bundleMasked,
+      });
+      showToast(
+        `${selectedUserIds.length}名分の営業提案バンドルZIP（${bundleFormat.toUpperCase()} / ${
+          bundleMasked ? "イニシャルマスクON" : "実名表記"
+        }）をダウンロードしました`,
+        "success"
+      );
+    } catch (e: unknown) {
+      showToast(
+        `ZIP出力に失敗しました: ${getErrorMessage(e)}`,
+        "error"
+      );
+    } finally {
+      setIsExportingBundle(false);
+    }
+  }, [selectedUserIds, bundleFormat, bundleMasked, showToast]);
+
   const allSkills = useMemo(
     () => categories.flatMap((c) => c.skills),
     [categories]
@@ -178,6 +234,7 @@ export function useTalentSearch() {
     talents,
     categories,
     certifications,
+    departments,
     allSkills,
     isLoading,
     isManagerRole,
@@ -206,5 +263,14 @@ export function useTalentSearch() {
     gratitudeSuccess,
     isSendingGratitude,
     handleSendGratitude,
+    selectedUserIds,
+    toggleSelectUser,
+    clearSelectedUsers,
+    bundleFormat,
+    setBundleFormat,
+    bundleMasked,
+    setBundleMasked,
+    isExportingBundle,
+    handleExportProposalBundle,
   };
 }

@@ -18,8 +18,15 @@ export default function ProfileHeader({ profile, onToggleMentor }: ProfileHeader
             {profile.name.slice(0, 1)}
           </div>
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{profile.name}</h1>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div>
+                {profile.name_kana && (
+                  <p className="text-[11px] font-medium text-slate-400 dark:text-slate-400 leading-tight mb-0.5">
+                    {profile.name_kana}
+                  </p>
+                )}
+                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{profile.name}</h1>
+              </div>
               <span className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2.5 py-1 rounded-md font-medium border border-slate-200 dark:border-slate-700">
                 {profile.department || "部署未設定"}
               </span>

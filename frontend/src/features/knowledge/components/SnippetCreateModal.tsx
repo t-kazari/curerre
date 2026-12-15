@@ -43,7 +43,7 @@ export function SnippetCreateModal({
       title={
         <span className="inline-flex items-center gap-2">
           <Code className="w-5 h-5 text-indigo-600" />
-          <span>新規コードスニペット登録</span>
+          <span>新規スニペット・定型テンプレート登録</span>
         </span>
       }
     >
@@ -55,7 +55,7 @@ export function SnippetCreateModal({
           <input
             type="text"
             required
-            placeholder="例: FastAPI 共通DBセッション取得 Dependency"
+            placeholder="例: 商談お礼メール定型文 / FastAPI 共通DBセッション取得"
             value={title}
             onChange={(e) => onChangeTitle(e.target.value)}
             className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
@@ -70,7 +70,7 @@ export function SnippetCreateModal({
             <input
               type="text"
               required
-              placeholder="例: get_db.py, useAuth.ts"
+              placeholder="例: sales_follow_up.md, get_db.py"
               value={filename}
               onChange={(e) => onChangeFilename(e.target.value)}
               className="w-full px-3.5 py-2 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono"
@@ -79,13 +79,15 @@ export function SnippetCreateModal({
 
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              言語
+              形式・言語
             </label>
             <select
               value={language}
               onChange={(e) => onChangeLanguage(e.target.value)}
               className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
             >
+              <option value="markdown">Markdown（定型文・チェックリスト）</option>
+              <option value="text">プレーンテキスト</option>
               <option value="typescript">TypeScript</option>
               <option value="javascript">JavaScript</option>
               <option value="python">Python</option>
@@ -105,7 +107,7 @@ export function SnippetCreateModal({
           </label>
           <input
             type="text"
-            placeholder="どんな場面で使えるコードかの簡単な説明..."
+            placeholder="どんな場面で使えるテンプレート・コードかの簡単な説明..."
             value={description}
             onChange={(e) => onChangeDescription(e.target.value)}
             className="w-full px-3.5 py-2 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
@@ -114,12 +116,12 @@ export function SnippetCreateModal({
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-            コード本文 <span className="text-red-500">*</span>
+            本文・コード <span className="text-red-500">*</span>
           </label>
           <textarea
             rows={10}
             required
-            placeholder="コードを貼り付けてください..."
+            placeholder="定型テンプレートやコードを貼り付けてください..."
             value={code}
             onChange={(e) => onChangeCode(e.target.value)}
             style={{ color: "#f8fafc", backgroundColor: "#0f172a" }}
@@ -140,7 +142,7 @@ export function SnippetCreateModal({
             disabled={creating}
             className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-xs hover:shadow-md transition cursor-pointer disabled:opacity-50"
           >
-            {creating ? "登録中..." : "スニペットを登録"}
+            {creating ? "登録中..." : "テンプレート・スニペットを登録"}
           </button>
         </div>
       </form>

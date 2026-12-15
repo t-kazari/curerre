@@ -7,6 +7,7 @@ Backend pytest 共通ヘルパー・フィクスチャ（BE-0 / BE-6）
 import atexit
 import os
 import shutil
+import sqlite3
 import tempfile
 from typing import Callable, Dict, Tuple
 
@@ -22,6 +23,35 @@ if not os.environ.get("DATABASE_URL", "").strip():
     _TEMP_DB_PATH = os.path.join(_TEMP_DB_DIR, "test_skill_platform.db")
     if os.path.exists(_SOURCE_SQLITE_DB):
         shutil.copy2(_SOURCE_SQLITE_DB, _TEMP_DB_PATH)
+        # ローカル手動確認で変更されたシード社員のロール・有効状態をテスト用一時コピー内でのみ正規化
+        try:
+            _conn = sqlite3.connect(_TEMP_DB_PATH)
+            _cols = {row[1] for row in _conn.execute("PRAGMA table_info(app_user)").fetchall()}
+            _seed_roles = [
+                ("sato@example.com", "general"),
+                ("suzuki@example.com", "general"),
+                ("tanaka@example.com", "general"),
+                ("yamada@example.com", "manager"),
+                ("admin@example.com", "admin"),
+                ("creator@example.com", "creator"),
+                ("newcomer@example.com", "general"),
+                ("sales@example.com", "sales"),
+            ]
+            for _email, _role in _seed_roles:
+                if "is_active" in _cols:
+                    _conn.execute(
+                        "UPDATE app_user SET role = ?, is_active = 1, deactivated_at = NULL WHERE email = ?",
+                        (_role, _email),
+                    )
+                else:
+                    _conn.execute(
+                        "UPDATE app_user SET role = ? WHERE email = ?",
+                        (_role, _email),
+                    )
+            _conn.commit()
+            _conn.close()
+        except Exception:
+            pass
     os.environ["DATABASE_URL"] = f"sqlite:///{_TEMP_DB_PATH.replace(os.sep, '/')}"
 
 

@@ -41,10 +41,15 @@ export function TalentDetailModal({
               {activeUser.name.slice(0, 1)}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
                   {activeUser.name}
                 </h2>
+                {activeUser.name_kana && (
+                  <span className="text-xs text-slate-400 dark:text-slate-400 font-medium">
+                    （{activeUser.name_kana}）
+                  </span>
+                )}
                 <span className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded font-medium">
                   {activeUser.department}
                 </span>

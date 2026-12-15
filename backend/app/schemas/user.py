@@ -10,6 +10,7 @@ from app.schemas.skill import UserCertificationResponse, UserSkillSummary
 class SupervisorSimpleResponse(BaseModel):
     id: int
     name: str
+    name_kana: Optional[str] = None
     email: str
     department: Optional[str] = None
     role: str
@@ -91,6 +92,7 @@ class UserAssignmentSummary(BaseModel):
 class UserPublicProfile(BaseModel):
     id: int
     name: str
+    name_kana: Optional[str] = None
     email: str
     role: str
     department: Optional[str] = None

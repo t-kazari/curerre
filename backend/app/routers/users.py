@@ -34,6 +34,15 @@ def get_users(
     return users_service.list_simple_users(db)
 
 
+@router.get("/api/users/departments", response_model=List[str])
+def get_departments(
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """有効な社員の所属部署一覧（重複排除・昇順）を取得"""
+    return users_service.list_departments(db)
+
+
 @router.get("/api/users/{target_id}", response_model=schemas.UserPublicProfile)
 def get_user_profile(
     target_id: int,

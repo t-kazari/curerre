@@ -15,6 +15,17 @@ class ProjectSkillItem(BaseModel):
     skill_id: int
     skill_name: str
     category_name: str = ""
+    required_level: int = Field(1, ge=1, le=5)
+    is_mandatory: bool = True
+
+
+ProjectSkillResponse = ProjectSkillItem
+
+
+class ProjectSkillRequirementInput(BaseModel):
+    skill_id: int
+    required_level: int = Field(1, ge=1, le=5)
+    is_mandatory: bool = True
 
 
 class ProjectAssignmentBase(BaseModel):
@@ -115,6 +126,7 @@ class ProjectBase(BaseModel):
     sales_owner_id: Optional[int] = None
     manager_id: Optional[int] = None
     skill_ids: List[int] = []
+    skill_requirements: Optional[List[ProjectSkillRequirementInput]] = None
     custom_technologies: List[str] = []
     environment: Optional[str] = None
     description: Optional[str] = None
@@ -169,6 +181,7 @@ class ProjectUpdate(BaseModel):
     sales_owner_id: Optional[int] = None
     manager_id: Optional[int] = None
     skill_ids: Optional[List[int]] = None
+    skill_requirements: Optional[List[ProjectSkillRequirementInput]] = None
     custom_technologies: Optional[List[str]] = None
     environment: Optional[str] = None
     description: Optional[str] = None
@@ -351,3 +364,57 @@ class MyProjectsResponse(BaseModel):
     active_assignments: List[ProjectAssignmentResponse] = []
     planned_assignments: List[ProjectAssignmentResponse] = []
     ended_assignments: List[ProjectAssignmentResponse] = []
+
+
+class CandidateSkillMatchItem(BaseModel):
+    skill_id: int
+    skill_name: str
+    category_name: str = ""
+    required_level: int = 1
+    current_level: int = 1
+    is_mandatory: bool = True
+    gap: int = 0
+
+
+class CandidateRecommendedCourse(BaseModel):
+    id: int
+    title: str
+    skill_id: Optional[int] = None
+    skill_name: Optional[str] = None
+    difficulty_level: str
+    estimated_minutes: int
+
+
+class ProjectCandidateScoreBreakdown(BaseModel):
+    mandatory_skill_score: int = 0
+    preferred_skill_score: int = 0
+    availability_score: int = 0
+    profile_score: int = 0
+
+
+class ProjectCandidateItem(BaseModel):
+    user_id: int
+    user_name: str
+    email: str
+    department: Optional[str] = None
+    role: str
+    score: int = 0
+    score_breakdown: ProjectCandidateScoreBreakdown
+    availability_status: str = "bench"
+    total_allocation_pct: int = 0
+    nearest_release_date: Optional[date] = None
+    is_releasing_soon: bool = False
+    is_already_assigned: bool = False
+    matched_skills: List[CandidateSkillMatchItem] = []
+    gap_skills: List[CandidateSkillMatchItem] = []
+    recommended_courses: List[CandidateRecommendedCourse] = []
+    reasons: List[str] = []
+    certification_count: int = 0
+    career_history_count: int = 0
+
+
+class ProjectCandidatesResponse(BaseModel):
+    project_id: int
+    project_name: str
+    total_candidates: int = 0
+    candidates: List[ProjectCandidateItem] = []

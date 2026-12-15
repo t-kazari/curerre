@@ -8,13 +8,14 @@ import {
   TalentCard,
   TalentDetailModal,
   GratitudeModal,
+  ProposalCartBar,
 } from "@/features/talent";
 
 function TalentSearchContent() {
   const vm = useTalentSearch();
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 pb-24">
       {/* ページタイトル */}
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -32,6 +33,7 @@ function TalentSearchContent() {
         onChangeKeyword={vm.setKeyword}
         selectedDepartment={vm.selectedDepartment}
         onChangeDepartment={vm.setSelectedDepartment}
+        departments={vm.departments}
         selectedCertId={vm.selectedCertId}
         onChangeCertId={vm.setSelectedCertId}
         certifications={vm.certifications}
@@ -62,6 +64,9 @@ function TalentSearchContent() {
               key={user.id}
               user={user}
               onSelect={vm.setActiveUser}
+              selectable={vm.isManagerRole}
+              isSelected={vm.selectedUserIds.includes(user.id)}
+              onToggleSelect={vm.toggleSelectUser}
             />
           ))}
         </div>
@@ -87,6 +92,19 @@ function TalentSearchContent() {
         onClose={() => vm.setIsGratitudeModalOpen(false)}
         onSubmit={vm.handleSendGratitude}
       />
+
+      {vm.isManagerRole && (
+        <ProposalCartBar
+          selectedCount={vm.selectedUserIds.length}
+          format={vm.bundleFormat}
+          masked={vm.bundleMasked}
+          isExporting={vm.isExportingBundle}
+          onClear={vm.clearSelectedUsers}
+          onChangeFormat={vm.setBundleFormat}
+          onToggleMasked={() => vm.setBundleMasked((prev) => !prev)}
+          onExport={() => void vm.handleExportProposalBundle()}
+        />
+      )}
     </div>
   );
 }

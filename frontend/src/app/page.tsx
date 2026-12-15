@@ -164,6 +164,22 @@ function MyDashboardContent() {
     }
   }, [currentUser]);
 
+  const refreshProfile = useCallback(async () => {
+    if (!currentUser) return;
+    try {
+      const [profData, nextActionsData] = await Promise.all([
+        fetchUserProfile(currentUser.id, currentUser.id),
+        fetchNextActionsApi(currentUser.id).catch(() => null),
+      ]);
+      setProfile(profData);
+      if (nextActionsData) {
+        setNextActions(nextActionsData);
+      }
+    } catch (e) {
+      console.warn("Failed to refresh profile:", e);
+    }
+  }, [currentUser]);
+
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
@@ -705,6 +721,9 @@ function MyDashboardContent() {
               onToggleCheck={handleToggleCheck}
               highlightedSkillIds={highlightedSkillIds}
               skillCourseMap={nextActions?.skill_course_map}
+              allowEndorseRequest
+              onEndorseRequested={refreshProfile}
+              myProjects={myProjects}
             />
           </div>
         </div>
