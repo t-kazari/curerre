@@ -1689,6 +1689,19 @@ export function getSkillMatrixCsvUrl(
   return `${base}/api/matrix/export-csv${queryStr}`;
 }
 
+export async function downloadSkillMatrixCsv(
+  viewerId?: number,
+  department?: string,
+  jobTypeId?: number
+): Promise<void> {
+  const q: string[] = [];
+  if (viewerId) q.push(`viewer_id=${viewerId}`);
+  if (department) q.push(`department=${encodeURIComponent(department)}`);
+  if (jobTypeId) q.push(`job_type_id=${jobTypeId}`);
+  const queryStr = q.length > 0 ? `?${q.join("&")}` : "";
+  await downloadFile(`/api/matrix/export-csv${queryStr}`, "skill_matrix_export.csv");
+}
+
 // ==========================================
 // Phase 11 / Step 1: 画像アップロード API
 // ==========================================

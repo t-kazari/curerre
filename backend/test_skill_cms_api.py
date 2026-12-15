@@ -204,7 +204,7 @@ def test_job_type_and_benchmarks_crud(admin_headers, manager_headers):
     assert res_update.json()["name"] == "機械学習/AIエンジニア_TEST"
 
     # 3. ベンチマーク目標レベル一括設定
-    skills_res = client.get("/api/skills")
+    skills_res = client.get("/api/skills", headers=admin_headers)
     assert skills_res.status_code == 200
     all_skills = skills_res.json()
     skill_ids = [s["id"] for s in all_skills[:2]]

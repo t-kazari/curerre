@@ -217,7 +217,7 @@ def test_project_crud_nn_assignments_and_career_import():
     yamada_headers, yamada = _login("yamada@example.com")
     sales_headers, sales = _login("sales@example.com")
 
-    skills_res = client.get("/api/skills")
+    skills_res = client.get("/api/skills", headers=sales_headers)
     assert skills_res.status_code == 200
     all_skills = skills_res.json()
     skill_ids = [s["id"] for s in all_skills[:3]]

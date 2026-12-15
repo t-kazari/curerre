@@ -3,6 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app.main import app, UPLOAD_DIR
 from app.database import get_db, SessionLocal
+from app import auth
 
 # 最小限の1x1 PNG画像バイナリ
 TINY_PNG_BYTES = (
@@ -13,12 +14,16 @@ TINY_PNG_BYTES = (
 client = TestClient(app)
 
 
+def _auth_headers(user_id: int = 1) -> dict:
+    return {"Authorization": f"Bearer {auth.create_access_token(data={'sub': str(user_id)})}"}
+
+
 def test_upload_image_success():
     """正常系: PNG画像のアップロード成功と静的配信確認"""
     files = {
         "file": ("screenshot.png", io.BytesIO(TINY_PNG_BYTES), "image/png"),
     }
-    response = client.post("/api/uploads/image", files=files, data={"viewer_id": 1})
+    response = client.post("/api/uploads/image", files=files, data={"viewer_id": 1}, headers=_auth_headers(1))
     assert response.status_code == 200
     data = response.json()
     assert "url" in data
@@ -38,7 +43,7 @@ def test_upload_image_invalid_extension():
     files = {
         "file": ("malicious.exe", io.BytesIO(b"fake binary"), "image/png"),
     }
-    response = client.post("/api/uploads/image", files=files)
+    response = client.post("/api/uploads/image", files=files, headers=_auth_headers(1))
     assert response.status_code == 400
     assert "許可されていない拡張子" in response.json()["detail"]
 
@@ -48,7 +53,7 @@ def test_upload_image_invalid_mime():
     files = {
         "file": ("doc.png", io.BytesIO(b"not an image"), "text/plain"),
     }
-    response = client.post("/api/uploads/image", files=files)
+    response = client.post("/api/uploads/image", files=files, headers=_auth_headers(1))
     assert response.status_code == 400
     assert "許可されていないファイル形式" in response.json()["detail"]
 
@@ -58,7 +63,7 @@ def test_upload_image_empty_file():
     files = {
         "file": ("empty.png", io.BytesIO(b""), "image/png"),
     }
-    response = client.post("/api/uploads/image", files=files)
+    response = client.post("/api/uploads/image", files=files, headers=_auth_headers(1))
     assert response.status_code == 400
     assert "空のファイル" in response.json()["detail"]
 
@@ -70,6 +75,6 @@ def test_upload_image_oversized():
     files = {
         "file": ("huge.jpg", io.BytesIO(oversized_bytes), "image/jpeg"),
     }
-    response = client.post("/api/uploads/image", files=files)
+    response = client.post("/api/uploads/image", files=files, headers=_auth_headers(1))
     assert response.status_code == 400
     assert "上限（10MB）を超えています" in response.json()["detail"]

@@ -1,13 +1,20 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
 import { Layers, Lock, Mail, AlertCircle, ArrowRight, CheckCircle2, Shield, Sparkles } from "lucide-react";
 
-export default function LoginPage() {
+function LoginPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { login, isAuthenticated } = useCurrentUser();
+
+  const rawRedirect = searchParams.get("redirect");
+  const safeRedirect =
+    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") && rawRedirect !== "/login"
+      ? rawRedirect
+      : "/";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -50,7 +57,7 @@ export default function LoginPage() {
       if (user.should_show_onboarding) {
         router.push("/onboarding");
       } else {
-        router.push("/");
+        router.push(safeRedirect);
       }
     } catch (err: unknown) {
       console.error("Login failed:", err);
@@ -197,5 +204,19 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-md mx-auto mt-24 text-center text-xs text-slate-400">
+          読み込み中...
+        </div>
+      }
+    >
+      <LoginPageContent />
+    </Suspense>
   );
 }

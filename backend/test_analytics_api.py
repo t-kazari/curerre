@@ -1,18 +1,25 @@
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app import auth
 
 client = TestClient(app)
 
+
+def _auth_headers(user_id: int) -> dict:
+    token = auth.create_access_token(data={"sub": str(user_id)})
+    return {"Authorization": f"Bearer {token}"}
+
+
 def test_analytics_dashboard_forbidden_for_general_user():
     # 一般社員 (id=1) からのアクセスは 403 Forbidden になること
-    res = client.get("/api/analytics/dashboard?viewer_id=1")
+    res = client.get("/api/analytics/dashboard?viewer_id=1", headers=_auth_headers(1))
     assert res.status_code == 403
     assert "アナリティクス閲覧権限がありません" in res.json()["detail"]
 
 def test_analytics_dashboard_allowed_for_manager():
     # 管理職 (id=4) からのアクセスは 200 OK になること
-    res = client.get("/api/analytics/dashboard?viewer_id=4")
+    res = client.get("/api/analytics/dashboard?viewer_id=4", headers=_auth_headers(4))
     assert res.status_code == 200
     data = res.json()
 

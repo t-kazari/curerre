@@ -187,6 +187,11 @@ export default function Navbar() {
 
   const isAnyAdminActive = adminItems.some((item) => pathname.startsWith(item.href));
 
+  // 未認証時およびログイン画面ではヘッダを非表示（防御的ガード）
+  if (!isAuthenticated || pathname === "/login") {
+    return null;
+  }
+
   // /onboarding 表示時は集中レイアウトヘッダー（ロゴ＋「後から設定する」＋ログアウトのみ）
   if (isOnboardingPage) {
     return (

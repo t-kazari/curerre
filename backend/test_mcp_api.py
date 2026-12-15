@@ -199,7 +199,7 @@ def test_mcp_draft_guards_rbac_and_admin_review_flow():
         created_snippet_ids.append(snippet_id)
 
         # 他者 (creator) が Web API で author_id=sato を指定しても非公開スニペットが見えないこと
-        web_snp = client.get(f"/api/snippets?author_id={sato['id']}&viewer_id={creator['id']}")
+        web_snp = client.get(f"/api/snippets?author_id={sato['id']}&viewer_id={creator['id']}", headers=creator_headers)
         assert web_snp.status_code == 200
         assert all(s["id"] != snippet_id for s in web_snp.json())
 

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, Query, Response, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session, joinedload
 
 from sqlalchemy import inspect, text
@@ -268,6 +268,62 @@ def get_uploaded_image(filename: str):
     if not os.path.isfile(file_path):
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(file_path)
+
+@app.middleware("http")
+async def require_jwt_for_api(request: Request, call_next):
+    """ログイン・MCPツール内部API以外の全 /api/* エンドポイントに対して Bearer JWT 認証を強制する"""
+    path = request.url.path
+    if (
+        request.method == "OPTIONS"
+        or not path.startswith("/api/")
+        or (path == "/api/auth/login" and request.method == "POST")
+        or path.startswith("/api/mcp/tools/")
+    ):
+        return await call_next(request)
+
+    auth_header = request.headers.get("authorization") or ""
+    parts = auth_header.split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "認証が必要です。ログインしてください。"},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token = parts[1].strip()
+    try:
+        payload = auth.jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+        user_id_str = payload.get("sub")
+        if user_id_str is None:
+            raise ValueError("missing sub")
+        user_id = int(user_id_str)
+    except (auth.JWTError, ValueError, TypeError):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "認証トークンが無効または期限切れです。再ログインしてください。"},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    db_provider = app.dependency_overrides.get(get_db, get_db)
+    db_gen = db_provider()
+    db = next(db_gen)
+    try:
+        user_exists = db.query(models.User.id).filter(models.User.id == user_id).first()
+    finally:
+        try:
+            db_gen.close()
+        except Exception:
+            pass
+
+    if not user_exists:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "認証ユーザーが見つかりません。再ログインしてください。"},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return await call_next(request)
+
 
 # CORS設定（Next.jsフロントエンドからのアクセスを許可）
 app.add_middleware(

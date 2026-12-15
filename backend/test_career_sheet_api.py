@@ -69,7 +69,7 @@ def test_sales_role_seeded_and_minimal_permissions():
     sales_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
 
     # タレント検索: 全社員に対して can_view_career_sheet=True、かつ他者の生スキル素点 (has_full_access) は False
-    talent_res = client.get(f"/api/talent?viewer_id={sales_user['id']}")
+    talent_res = client.get(f"/api/talent?viewer_id={sales_user['id']}", headers=sales_headers)
     assert talent_res.status_code == 200
     talents = talent_res.json()
     assert len(talents) >= 5
@@ -78,7 +78,7 @@ def test_sales_role_seeded_and_minimal_permissions():
     assert sato_entry["has_full_access"] is False
 
     # 管理系APIはすべて 403 で遮断される（最小権限）
-    assert client.get(f"/api/analytics/dashboard?viewer_id={sales_user['id']}").status_code == 403
+    assert client.get(f"/api/analytics/dashboard?viewer_id={sales_user['id']}", headers=sales_headers).status_code == 403
     assert client.get("/api/matrix/skills", headers=sales_headers).status_code == 403
     assert client.post(
         "/api/cms/skill-categories",
@@ -152,7 +152,7 @@ def test_recursive_supervisor_multilevel_and_cycle_safe():
         ).status_code == 403
 
         # タレント検索 (top 視点) でも N+1 なしで leaf/mid=True, other=False
-        talent_top = client.get(f"/api/talent?viewer_id={top_id}").json()
+        talent_top = client.get(f"/api/talent?viewer_id={top_id}", headers=top_headers).json()
         by_id = {t["id"]: t for t in talent_top}
         assert by_id[leaf_id]["can_view_career_sheet"] is True
         assert by_id[mid_id]["can_view_career_sheet"] is True
@@ -227,9 +227,12 @@ def test_career_sheet_bulk_save_calculations_and_export_masking_and_audit():
     uid = _create_temp_user(email, "架空 太郎", "general")
 
     try:
+        self_headers = _login_headers(email)
+        sales_headers = _login_headers("sales@example.com")
+
         # 既存資格・スキルを取得して紐付け
-        skills = client.get("/api/skills").json()
-        certs = client.get("/api/certifications").json()
+        skills = client.get("/api/skills", headers=self_headers).json()
+        certs = client.get("/api/certifications", headers=self_headers).json()
         assert len(skills) >= 1 and len(certs) >= 1
         target_skill = skills[0]
         target_cert = certs[0]
@@ -238,9 +241,6 @@ def test_career_sheet_bulk_save_calculations_and_export_masking_and_audit():
         db.add(models.UserCertification(user_id=uid, certification_id=target_cert["id"], acquired_date=date(2024, 4, 1)))
         db.commit()
         db.close()
-
-        self_headers = _login_headers(email)
-        sales_headers = _login_headers("sales@example.com")
 
         # 終了年月 < 開始年月 のバリデーションエラー確認 (400)
         bad_put = client.put(

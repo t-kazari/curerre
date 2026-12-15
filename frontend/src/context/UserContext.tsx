@@ -50,11 +50,10 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // セッション復元処理
+  // セッション復元処理（未ログイン時はユーザー一覧取得などの保護APIを呼び出さない）
   const initSession = useCallback(async () => {
     setIsLoading(true);
     try {
-      await loadUsers();
       const storedToken = typeof window !== "undefined" ? localStorage.getItem("currere_token") : null;
 
       if (storedToken) {
@@ -62,6 +61,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         try {
           const me: AuthUser = await fetchMeApi();
           setCurrentUser(me);
+          await loadUsers();
         } catch (err) {
           console.warn("Stored token is invalid or expired:", err);
           if (typeof window !== "undefined") {
@@ -69,10 +69,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
           }
           setToken(null);
           setCurrentUser(null);
+          setAllUsers([]);
         }
       } else {
         setToken(null);
         setCurrentUser(null);
+        setAllUsers([]);
       }
     } finally {
       setIsLoading(false);
@@ -92,10 +94,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
     setToken(accessToken);
     setCurrentUser(res.user);
-
-    if (allUsers.length === 0) {
-      void loadUsers();
-    }
+    void loadUsers();
 
     return res.user;
   };
@@ -107,6 +106,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
     setToken(null);
     setCurrentUser(null);
+    setAllUsers([]);
   };
 
   return (

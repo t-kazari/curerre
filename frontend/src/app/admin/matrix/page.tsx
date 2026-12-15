@@ -6,7 +6,7 @@ import { useCurrentUser } from "@/context/UserContext";
 import {
   fetchSkillMatrix,
   fetchDepartmentHeatmap,
-  getSkillMatrixCsvUrl,
+  downloadSkillMatrixCsv,
   SkillMatrixResponse,
   SkillMatrixRow,
   DepartmentHeatmapResponse,
@@ -97,15 +97,23 @@ export default function SkillMatrixPage() {
     );
   }, [matrixData, searchQuery]);
 
-  // CSVダウンロードURL生成
-  const csvUrl = useMemo(() => {
-    if (!currentUser) return "#";
-    return getSkillMatrixCsvUrl(
-      currentUser.id,
-      selectedDepartment || undefined,
-      selectedJobTypeId ? Number(selectedJobTypeId) : undefined
-    );
-  }, [currentUser, selectedDepartment, selectedJobTypeId]);
+  // CSVダウンロード処理（Bearer JWT認証付き）
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const handleExportCsv = async () => {
+    if (!currentUser || exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      await downloadSkillMatrixCsv(
+        currentUser.id,
+        selectedDepartment || undefined,
+        selectedJobTypeId ? Number(selectedJobTypeId) : undefined
+      );
+    } catch (err) {
+      console.error("Failed to export CSV:", err);
+    } finally {
+      setExportingCsv(false);
+    }
+  };
 
   // 403 権限ガード
   if (!loading && !isAuthorized) {
@@ -189,14 +197,15 @@ export default function SkillMatrixPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <a
-            href={csvUrl}
-            download="skill_matrix_export.csv"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 shadow-xs transition"
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={!currentUser || exportingCsv}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 shadow-xs transition cursor-pointer disabled:opacity-50"
           >
             <Download className="w-4 h-4 text-slate-500" />
-            <span>CSVエクスポート</span>
-          </a>
+            <span>{exportingCsv ? "出力中..." : "CSVエクスポート"}</span>
+          </button>
           <button
             onClick={loadData}
             disabled={loading}

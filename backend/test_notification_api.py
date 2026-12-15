@@ -86,11 +86,17 @@ def test_trigger_article_like_notification():
         db.commit()
     db.close()
 
-    like_res = client.post(f'/api/articles/{target_article_id}/like?viewer_id={suzuki_id}')
+    like_res = client.post(
+        f'/api/articles/{target_article_id}/like?viewer_id={suzuki_id}',
+        headers={'Authorization': f'Bearer {client.post("/api/auth/login", json={"email": "suzuki@example.com", "password": "password123"}).json()["access_token"]}'},
+    )
     assert like_res.status_code == 200
     assert like_res.json()['has_liked'] is True
 
-    yamada_notifs = client.get(f'/api/notifications?viewer_id={yamada_id}').json()
+    yamada_notifs = client.get(
+        f'/api/notifications?viewer_id={yamada_id}',
+        headers={'Authorization': f'Bearer {client.post("/api/auth/login", json={"email": "yamada@example.com", "password": "password123"}).json()["access_token"]}'},
+    ).json()
     like_notif = next(
         (n for n in yamada_notifs['notifications'] if n['notification_type'] == 'article_like' and n['sender_id'] == suzuki_id),
         None
@@ -110,10 +116,19 @@ def test_trigger_mentor_gratitude_notification():
         'badge_type': 'gold_mentor',
         'message': 'いつも的確なコードレビューありがとうございます！',
     }
-    res = client.post(f'/api/mentors/gratitude?sender_id={yamada.id}', json=payload)
+    yamada_tok = client.post('/api/auth/login', json={'email': 'yamada@example.com', 'password': 'password123'}).json()['access_token']
+    suzuki_tok = client.post('/api/auth/login', json={'email': 'suzuki@example.com', 'password': 'password123'}).json()['access_token']
+    res = client.post(
+        f'/api/mentors/gratitude?sender_id={yamada.id}',
+        json=payload,
+        headers={'Authorization': f'Bearer {yamada_tok}'},
+    )
     assert res.status_code == 200
 
-    suzuki_notifs = client.get(f'/api/notifications?viewer_id={suzuki.id}').json()
+    suzuki_notifs = client.get(
+        f'/api/notifications?viewer_id={suzuki.id}',
+        headers={'Authorization': f'Bearer {suzuki_tok}'},
+    ).json()
     g_notif = next(
         (n for n in suzuki_notifs['notifications'] if n['notification_type'] == 'mentor_gratitude' and n['sender_id'] == yamada.id),
         None

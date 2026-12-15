@@ -124,9 +124,9 @@ def test_onboarding_skip_save_progress_and_complete_with_skills_and_certs():
         headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
 
         # マスタから職種・スキル項目・資格IDを取得
-        job_types = client.get("/api/job-types").json()
-        categories = client.get("/api/skills/categories").json()
-        certs = client.get("/api/certifications").json()
+        job_types = client.get("/api/job-types", headers=headers).json()
+        categories = client.get("/api/skills/categories", headers=headers).json()
+        certs = client.get("/api/certifications", headers=headers).json()
         assert len(job_types) >= 1
         assert len(categories) >= 1 and len(categories[0]["skills"]) >= 1
         assert len(certs) >= 2
@@ -185,7 +185,7 @@ def test_onboarding_skip_save_progress_and_complete_with_skills_and_certs():
         assert comp_data["target_job_type_id"] == target_jt_id
 
         # プロフィール取得で反映確認
-        prof_res = client.get(f"/api/users/{user_id}?viewer_id={user_id}")
+        prof_res = client.get(f"/api/users/{user_id}?viewer_id={user_id}", headers=headers)
         assert prof_res.status_code == 200
         prof = prof_res.json()
         assert prof["onboarding_status"] == "completed"
@@ -201,7 +201,7 @@ def test_onboarding_skip_save_progress_and_complete_with_skills_and_certs():
         assert skip_after.status_code == 200
         assert skip_after.json()["onboarding_status"] == "completed"
 
-        prof_after = client.get(f"/api/users/{user_id}?viewer_id={user_id}").json()
+        prof_after = client.get(f"/api/users/{user_id}?viewer_id={user_id}", headers=headers).json()
         assert {c["certification_id"] for c in prof_after["certifications"]} == {cert_id_1, cert_id_2}
     finally:
         _delete_user_by_email(email)
@@ -242,12 +242,16 @@ def test_next_actions_api_structure_and_role_summary():
 
 
 def test_tracks_filter_by_skill_id():
+    login_res = client.post("/api/auth/login", json={"email": "sato@example.com", "password": "password123"})
+    assert login_res.status_code == 200
+    headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
     # TypeScript スキルIDを取得
-    skills = client.get("/api/skills").json()
+    skills = client.get("/api/skills", headers=headers).json()
     ts_skill = next((s for s in skills if s["name"] == "TypeScript"), None)
     assert ts_skill is not None
 
-    res = client.get(f"/api/tracks?skill_id={ts_skill['id']}")
+    res = client.get(f"/api/tracks?skill_id={ts_skill['id']}", headers=headers)
     assert res.status_code == 200
     tracks = res.json()
     assert len(tracks) >= 1
@@ -260,7 +264,7 @@ def test_tracks_filter_by_skill_id():
     assert total_courses >= 1
 
     # 存在しない skill_id は空配列
-    res_empty = client.get("/api/tracks?skill_id=999999")
+    res_empty = client.get("/api/tracks?skill_id=999999", headers=headers)
     assert res_empty.status_code == 200
     assert res_empty.json() == []
 

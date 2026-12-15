@@ -200,16 +200,22 @@ flowchart TB
 ### 5-2. 再帰的全階層上長判定（循環対策付き BFS）
 * `user_supervisor` テーブル（N:N）をもとに、対象ユーザーから上長方向へ幅優先探索（BFS、`visited` セットによる循環参照防止）を実行し、直属上長だけでなく部門長・本部長などの上位上長も部下の業務経歴書・スキル詳細を閲覧可能にしている。
 
-### 5-3. 認証トークン ＆ MCP 公開安全ガード
-1. **JWT（Webセッション）**: `HS256`、有効期限 7 日間（`ACCESS_TOKEN_EXPIRE_MINUTES = 10080`）、パスワードは `bcrypt` でハッシュ化。
-2. **PAT（`currere_pat_...`）**:
+### 5-3. 認証トークン・全画面ガード ＆ MCP 公開安全ガード
+1. **JWT（Webセッション）＆ 全API強制認証**:
+   * `HS256`、有効期限 7 日間（`ACCESS_TOKEN_EXPIRE_MINUTES = 10080`）、パスワードは `bcrypt` でハッシュ化。
+   * バックエンドの HTTP ミドルウェア `require_jwt_for_api` により、`POST /api/auth/login`・`/api/mcp/tools/*`（PAT認証必須）・非 `/api/` パス・`OPTIONS` を除く **全 `/api/*` エンドポイントで Bearer JWT 検証とユーザー実在確認を強制**し、未認証アクセスを `401 Unauthorized` で遮断する。
+   * 全社スキルマトリクスの CSV 出力（`/api/matrix/export-csv`）も、`downloadSkillMatrixCsv` による `Authorization: Bearer` ヘッダ付き Blob ダウンロード方式を採用している。
+2. **フロントエンド共通認証ガード (`AuthGuard`)**:
+   * `layout.tsx` 配下に共通配置された `AuthGuard` が全ルートの描画前に認証状態を確認する。未認証時はヘッダ (`Navbar`)・ページ本体を一切描画せず `/login?redirect=...` へ即時リダイレクトし、`UserContext` でも未認証時の保護 API 呼び出しを抑止する。
+   * `/login` 画面では `Navbar` を非表示とし、右上にライト／ダークモード切替ボタンのみを配置する。
+3. **PAT（`currere_pat_...`）**:
    * 発行上限：1ユーザーにつき有効トークン最大 5 本、有効期限：1〜365日（無期限発行不可）。
    * 保存形式：SHA-256 ハッシュのみ DB 保存（平文は発行レスポンス1回のみ返却）。
-3. **公開安全ガード（二重ロック）**:
+4. **公開安全ガード（二重ロック）**:
    * `mcp_server/app.py` には全 15 ツールのみを定義し、公開・削除ツールを持たない。
    * バックエンド `/api/mcp/tools/*` は下書き新規作成時に `is_published=False` / `is_public=False` を強制し、更新時は「本人の未公開レコード」以外は `403 Forbidden` で拒否する。
    * 既存 Web API 側（`GET /api/articles/{id}`, `GET /api/snippets` 等）でも未公開下書きは本人・`manager`・`admin` 以外に露出しない。
-4. **GCS 非公開バケット ＆ Secret Manager**:
+5. **GCS 非公開バケット ＆ Secret Manager**:
    * Cloud Storage は `--uniform-bucket-level-access --public-access-prevention` で完全非公開とし、`currere-backend` がサービスアカウント権限で読み出して `/uploads/{filename}` 経由で配信する。DB接続文字列・JWT署名鍵は Secret Manager から実行時注入する。
 
 ---

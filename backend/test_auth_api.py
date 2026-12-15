@@ -55,3 +55,35 @@ def test_get_me_with_invalid_token():
     headers = {"Authorization": "Bearer invalid.fake.token"}
     res = client.get("/api/auth/me", headers=headers)
     assert res.status_code == 401
+
+
+def test_unauthenticated_api_endpoints_blocked():
+    """未ログイン(JWT未設定)および不正トークンでの全/api/*アクセスが401で遮断されること"""
+    protected_paths = [
+        "/api/users",
+        "/api/tracks",
+        "/api/articles",
+        "/api/study-events",
+        "/api/talent?viewer_id=1",
+        "/api/matrix/export-csv?viewer_id=1",
+        "/api/accounts",
+        "/api/projects",
+    ]
+    for path in protected_paths:
+        res = client.get(path)
+        assert res.status_code == 401, f"Expected 401 for {path}, got {res.status_code}"
+
+    # 不正 Bearer トークンも 401
+    bad_res = client.get("/api/users", headers={"Authorization": "Bearer invalid.jwt.token"})
+    assert bad_res.status_code == 401
+
+    # ヘルスチェック(/) と ログイン(POST /api/auth/login) は未認証でも 200 で利用可能
+    root_res = client.get("/")
+    assert root_res.status_code == 200
+
+    # 有効な JWT Bearer 付きなら /api/users にアクセス可能
+    login_res = client.post("/api/auth/login", json={"email": "sato@example.com", "password": "password123"})
+    assert login_res.status_code == 200
+    valid_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+    ok_res = client.get("/api/users", headers=valid_headers)
+    assert ok_res.status_code == 200

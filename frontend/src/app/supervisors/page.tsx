@@ -85,10 +85,10 @@ export default function SupervisorManagementPage() {
 
   if (!hasAccess) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-xl p-8 text-center max-w-lg mx-auto mt-12">
-        <ShieldAlert className="w-12 h-12 text-red-500 mx-auto mb-3" />
-        <h2 className="text-lg font-bold text-red-900 mb-1">アクセス権限がありません</h2>
-        <p className="text-sm text-red-700">
+      <div className="bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-900/70 rounded-xl p-8 text-center max-w-lg mx-auto mt-12">
+        <ShieldAlert className="w-12 h-12 text-red-500 dark:text-rose-400 mx-auto mb-3" />
+        <h2 className="text-lg font-bold text-red-900 dark:text-rose-200 mb-1">アクセス権限がありません</h2>
+        <p className="text-sm text-red-700 dark:text-rose-300">
           上司・部下（組織リレーション）の設定は、システム管理者または管理職ロールのアカウントのみ操作可能です。画面上部のデモ用切り替えバーから「山田 課長（管理職）」または「高橋 管理者（管理者）」を選択してお試しください。
         </p>
       </div>
@@ -99,10 +99,10 @@ export default function SupervisorManagementPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-          <Users className="w-7 h-7 text-indigo-600" />
+          <Users className="w-7 h-7 text-indigo-600 dark:text-indigo-400" />
           <span>上司・部下（組織リレーション）設定</span>
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           N:N（複数上司・メンター兼務）の階層関係を設定・管理します。上司に設定された社員は、部下の詳細スキルや素点を閲覧できるようになります。
         </p>
       </div>
@@ -112,8 +112,8 @@ export default function SupervisorManagementPage() {
         <div
           className={`p-4 rounded-xl border flex items-center gap-2 text-sm ${
             message.isError
-              ? "bg-red-50 border-red-200 text-red-800"
-              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+              ? "bg-red-50 dark:bg-rose-950/50 border-red-200 dark:border-rose-800/70 text-red-800 dark:text-rose-200"
+              : "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200"
           }`}
         >
           <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -124,12 +124,12 @@ export default function SupervisorManagementPage() {
       {/* 新規割り当てフォーム */}
       <div className="bg-white dark:bg-[#121824] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-6">
         <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-4 flex items-center gap-2">
-          <UserPlus className="w-5 h-5 text-indigo-600" />
+          <UserPlus className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
           <span>新規の上司割り当て</span>
         </h2>
         <form onSubmit={handleAssign} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">部下となる社員</label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">部下となる社員</label>
             <select
               required
               value={selectedSubordinateId}
@@ -146,7 +146,7 @@ export default function SupervisorManagementPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">上司・メンターとなる社員</label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">上司・メンターとなる社員</label>
             <select
               required
               value={selectedSupervisorId}
@@ -181,34 +181,34 @@ export default function SupervisorManagementPage() {
         {isLoading ? (
           <div className="text-center py-12 text-slate-400">読み込み中...</div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {profiles.map((p) => (
               <div key={p.id} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="w-64">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900">{p.name}</span>
-                    <span className="text-xs text-slate-500">({p.department})</span>
+                    <span className="font-bold text-slate-900 dark:text-slate-100">{p.name}</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">({p.department || "未設定"})</span>
                   </div>
                   <span className="text-[11px] text-slate-400 font-mono">{p.email}</span>
                 </div>
 
                 {/* 上司リスト */}
                 <div className="flex-1">
-                  <div className="text-xs font-semibold text-slate-500 mb-1">設定中の上司 (N名):</div>
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">設定中の上司 ({p.supervisors.length}名):</div>
                   {p.supervisors.length === 0 ? (
-                    <span className="text-xs text-slate-400 italic">上司なし（直属リーダー未割当）</span>
+                    <span className="text-xs text-slate-400 dark:text-slate-500 italic">上司なし（直属リーダー未割当）</span>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {p.supervisors.map((s) => (
                         <span
                           key={s.id}
-                          className="inline-flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs px-2.5 py-1 rounded-lg"
+                          className="inline-flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/70 text-indigo-900 dark:text-indigo-200 text-xs px-2.5 py-1 rounded-lg"
                         >
                           <span className="font-semibold">{s.name}</span>
-                          <span className="text-[10px] text-indigo-600">({s.department})</span>
+                          <span className="text-[10px] text-indigo-600 dark:text-indigo-400">({s.department || "未設定"})</span>
                           <button
                             onClick={() => handleUnassign(p.id, s.id)}
-                            className="text-indigo-400 hover:text-red-600 p-0.5"
+                            className="text-indigo-400 hover:text-red-600 dark:hover:text-rose-400 p-0.5 cursor-pointer transition-colors"
                             title="解除"
                           >
                             <Trash2 className="w-3 h-3" />
