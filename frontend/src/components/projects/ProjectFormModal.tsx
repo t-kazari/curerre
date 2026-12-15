@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   AccountItem,
   ProjectItem,
@@ -41,87 +41,76 @@ export default function ProjectFormModal({
   onClose,
   onSaved,
 }: ProjectFormModalProps) {
+  if (!isOpen) return null;
+  return (
+    <ProjectFormModalInner
+      key={`${initialProject ? `edit-${initialProject.id}` : "new"}-${defaultAccountId ?? "none"}`}
+      initialProject={initialProject}
+      accounts={accounts}
+      defaultAccountId={defaultAccountId}
+      skills={skills}
+      users={users}
+      viewerId={viewerId}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function ProjectFormModalInner({
+  initialProject,
+  accounts,
+  defaultAccountId,
+  skills,
+  users,
+  viewerId,
+  onClose,
+  onSaved,
+}: Omit<ProjectFormModalProps, "isOpen">) {
   const isEdit = Boolean(initialProject);
 
-  const [accountId, setAccountId] = useState<string>("");
-  const [name, setName] = useState("");
-  const [industry, setIndustry] = useState("");
-  const [importance, setImportance] = useState("B");
-  const [status, setStatus] = useState("active");
-  const [contractType, setContractType] = useState("ses");
-  const [workStyle, setWorkStyle] = useState("hybrid");
-  const [location, setLocation] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [contractAmount, setContractAmount] = useState("");
-  const [salesOwnerId, setSalesOwnerId] = useState<string>("");
-  const [managerId, setManagerId] = useState<string>("");
-  const [selectedSkillIds, setSelectedSkillIds] = useState<number[]>([]);
-  const [customTechs, setCustomTechs] = useState<string[]>([]);
+  const [accountId, setAccountId] = useState<string>(() => {
+    if (initialProject) {
+      return initialProject.account_id ? String(initialProject.account_id) : "";
+    }
+    if (defaultAccountId) return String(defaultAccountId);
+    return accounts.length === 1 ? String(accounts[0].id) : "";
+  });
+  const [name, setName] = useState(() => initialProject?.name || "");
+  const [industry, setIndustry] = useState(() => initialProject?.industry || "");
+  const [importance, setImportance] = useState(() => initialProject?.importance || "B");
+  const [status, setStatus] = useState(() => initialProject?.status || "active");
+  const [contractType, setContractType] = useState(() => initialProject?.contract_type || "ses");
+  const [workStyle, setWorkStyle] = useState(() => initialProject?.work_style || "hybrid");
+  const [location, setLocation] = useState(() => initialProject?.location || "");
+  const [startDate, setStartDate] = useState(() => initialProject?.start_date || "");
+  const [endDate, setEndDate] = useState(() => initialProject?.end_date || "");
+  const [contractAmount, setContractAmount] = useState(() =>
+    initialProject &&
+    initialProject.contract_amount !== null &&
+    initialProject.contract_amount !== undefined
+      ? String(initialProject.contract_amount)
+      : ""
+  );
+  const [salesOwnerId, setSalesOwnerId] = useState<string>(() =>
+    initialProject?.sales_owner_id ? String(initialProject.sales_owner_id) : ""
+  );
+  const [managerId, setManagerId] = useState<string>(() =>
+    initialProject?.manager_id ? String(initialProject.manager_id) : ""
+  );
+  const [selectedSkillIds, setSelectedSkillIds] = useState<number[]>(() =>
+    initialProject ? initialProject.skills.map((s) => s.skill_id) : []
+  );
+  const [customTechs, setCustomTechs] = useState<string[]>(() =>
+    initialProject ? initialProject.custom_technologies || [] : []
+  );
   const [techInput, setTechInput] = useState("");
-  const [environment, setEnvironment] = useState("");
-  const [description, setDescription] = useState("");
-  const [internalNotes, setInternalNotes] = useState("");
+  const [environment, setEnvironment] = useState(() => initialProject?.environment || "");
+  const [description, setDescription] = useState(() => initialProject?.description || "");
+  const [internalNotes, setInternalNotes] = useState(() => initialProject?.internal_notes || "");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setError(null);
-    setTechInput("");
-    if (initialProject) {
-      setAccountId(initialProject.account_id ? String(initialProject.account_id) : "");
-      setName(initialProject.name || "");
-      setIndustry(initialProject.industry || "");
-      setImportance(initialProject.importance || "B");
-      setStatus(initialProject.status || "active");
-      setContractType(initialProject.contract_type || "ses");
-      setWorkStyle(initialProject.work_style || "hybrid");
-      setLocation(initialProject.location || "");
-      setStartDate(initialProject.start_date || "");
-      setEndDate(initialProject.end_date || "");
-      setContractAmount(
-        initialProject.contract_amount !== null && initialProject.contract_amount !== undefined
-          ? String(initialProject.contract_amount)
-          : ""
-      );
-      setSalesOwnerId(initialProject.sales_owner_id ? String(initialProject.sales_owner_id) : "");
-      setManagerId(initialProject.manager_id ? String(initialProject.manager_id) : "");
-      setSelectedSkillIds(initialProject.skills.map((s) => s.skill_id));
-      setCustomTechs(initialProject.custom_technologies || []);
-      setEnvironment(initialProject.environment || "");
-      setDescription(initialProject.description || "");
-      setInternalNotes(initialProject.internal_notes || "");
-    } else {
-      setAccountId(
-        defaultAccountId
-          ? String(defaultAccountId)
-          : accounts.length === 1
-          ? String(accounts[0].id)
-          : ""
-      );
-      setName("");
-      setIndustry("");
-      setImportance("B");
-      setStatus("active");
-      setContractType("ses");
-      setWorkStyle("hybrid");
-      setLocation("");
-      setStartDate("");
-      setEndDate("");
-      setContractAmount("");
-      setSalesOwnerId("");
-      setManagerId("");
-      setSelectedSkillIds([]);
-      setCustomTechs([]);
-      setEnvironment("");
-      setDescription("");
-      setInternalNotes("");
-    }
-  }, [isOpen, initialProject, defaultAccountId, accounts]);
-
-  if (!isOpen) return null;
 
   const toggleSkill = (sid: number) => {
     setSelectedSkillIds((prev) =>

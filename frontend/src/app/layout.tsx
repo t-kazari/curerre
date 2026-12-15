@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ThemeProvider } from "@/context/ThemeContext";
+import { ToastProvider } from "@/context/ToastContext";
 import { UserProvider } from "@/context/UserContext";
 import AuthGuard from "@/components/AuthGuard";
 
@@ -16,9 +18,13 @@ export default function RootLayout({
   return (
     <html lang="ja" className="h-full">
       <body className="min-h-full flex flex-col bg-[#f8fafc] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100 transition-colors">
-        <UserProvider>
-          <AuthGuard>{children}</AuthGuard>
-        </UserProvider>
+        <ThemeProvider>
+          <ToastProvider>
+            <UserProvider>
+              <AuthGuard>{children}</AuthGuard>
+            </UserProvider>
+          </ToastProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

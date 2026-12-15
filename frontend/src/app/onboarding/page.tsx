@@ -56,9 +56,15 @@ export default function OnboardingPage() {
   }, [currentUser]);
 
   useEffect(() => {
-    if (isAuthenticated && currentUser) {
-      loadData();
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && isAuthenticated && currentUser) {
+        void loadData();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, currentUser, loadData]);
 
   if (isAuthLoading || (!isAuthenticated && !currentUser)) {

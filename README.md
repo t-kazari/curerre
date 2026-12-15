@@ -34,11 +34,11 @@
 | :--- | :--- | :--- |
 | 📄 **[第1部: 概要・導入提案書](docs/01_executive_proposal.md)** | 経営層・役員・上司 | 課題解決ストーリー、コア価値、業務経歴書＆アカウント・案件稼働管理＆AI連携による業務効率化、2つのクラウド運用モード（PoC 0円／本番永続化）、15分実演シナリオ |
 | 📘 **[第2部: 操作・利用マニュアル](docs/02_user_manual.md)** | 全社員・営業・管理職・管理者 | ロール別（一般社員／営業／管理職／作成者／管理者）操作手順、初回オンボーディング、業務経歴書出力、アカウント＆案件・稼働管理、PAT発行、承認レビュー手順、FAQ |
-| 🛠 **[第3部: 技術設計・運用保守書](docs/03_technical_specification.md)** | 開発者・インフラ運用者 | 3コンテナ＋Cloud SQL＋GCS アーキテクチャ（Mermaid）、全44テーブル設計、主要API、5ロールRBAC＋再帰上長・案件情報秘匿境界、PAT・公開安全ガード、デプロイ手順 |
+| 🛠 **[第3部: 技術設計・運用保守書](docs/03_technical_specification.md)** | 開発者・インフラ運用者 | 3コンテナ＋Cloud SQL＋GCS アーキテクチャ（Mermaid）、**モジュラーコード構成（BE層別分割・FE Vertical Slice）**、全44テーブル設計、主要API、5ロールRBAC＋再帰上長・**JWT DI統一＆IDOR対策**、PAT・公開安全ガード、デプロイ手順 |
 | 🤖 **[第4部: リモートMCP ＆ スキル活用ガイド](docs/04_mcp_and_skills_guide.md)** | 開発者・AI利用者・承認者 | Antigravity / Claude Code からの PAT 接続手順、全15 MCPツール仕様、公開安全ガード、`/admin/reviews` 承認運用、公式スキルの配布方法 |
 | ⚡ **[公式AIスキル: `currere-mcp-authoring`](.agents/skills/currere-mcp-authoring/SKILL.md)** | AIエージェント利用者 | 社外秘サニタイズルールの強制と、技術記事・スニペット・学習コース案の安全な下書き作成標準手順 |
 | 📊 **[導入提案スライド (PowerPoint)](docs/Currere_Executive_Presentation.pptx)** | 経営層・役員・上司 | **全17スライド Ver 2.1.0（16:9ワイド画面・2026年12月改訂）**。4課題、自律循環サイクル、オンボーディング＆4タブUX、業務経歴書＆マスキング出力、**アカウント＆案件・稼働管理**、LMS、リモートFastMCP＆公開安全ガード、永続化コスト比較、15分実演シナリオ、ロードマップ |
-| 📗 **[Webアプリケーション仕様書 (Excel)](docs/Currere_Web_Application_Specification.xlsx)** | 社内展開・情シス・開発受託 | **全7シート Ver 2.1.0（Meiryo UI・2026年12月改訂）**。表紙・改訂履歴、3コンテナシステム基本概要、全機能一覧、画面一覧（全21画面）、DB定義書（全44テーブル一覧＋物理定義）、API/MCP仕様書、5ロール権限マトリクス（RBAC） |
+| 📗 **[Webアプリケーション仕様書 (Excel)](docs/Currere_Web_Application_Specification.xlsx)** | 社内展開・情シス・開発受託 | **全7シート Ver 2.2.0（Meiryo UI・2026年12月改訂）**。表紙・改訂履歴、3コンテナ＆モジュラーアーキテクチャ概要、全機能一覧、画面一覧（全21画面）、DB定義書（全44テーブル一覧＋物理定義）、API/MCP仕様書、5ロール権限マトリクス（RBAC） |
 
 ---
 
@@ -79,7 +79,9 @@
 ## 🏗 アーキテクチャ ＆ データベース設計
 
 - **フロントエンド (`currere-frontend`)**: Next.js 16 (App Router, Standalone), React 19, TypeScript, Tailwind CSS v4, Recharts, Canvas-Confetti, Lucide React（実行時 `BACKEND_URL` 参照の Route Handler プロキシ経由で API・画像を中継）
+  - モジュラー構成：`src/lib/api/`（`client.ts`＋13ドメイン＋互換バレル）、`src/lib/auth/rbac.ts`、`src/context/{User,Theme,Toast}Context.tsx`、`src/components/{ui,shared,layout}/`、`src/features/`（8ドメインの Vertical Slice）
 - **バックエンド (`currere-backend`)**: FastAPI (Python 3.12), SQLAlchemy 2.0, Pydantic v2, Uvicorn, `openpyxl`, `reportlab`
+  - 層別ドメイン分割：`app/main.py`（118行）＋ `app/core/`（7モジュール）＋ `app/models/`（9ドメイン・44テーブル）＋ `app/schemas/`（16ドメイン）＋ `app/services/shared/`（循環排除共通層）＋ `app/services/`（16ドメイン）＋ `app/routers/`（17ドメイン）＋ `app/seeds/`（7ドメイン）
 - **リモート MCP (`currere-mcp`)**: FastMCP 4.2.7 (`streamable-http` / `stateless_http=True`), `httpx`, Starlette PAT認証ミドルウェア
 - **データベース ＆ ストレージ**:
   - 本番：Cloud SQL for PostgreSQL 16（`db-f1-micro` / Unixソケット接続）＋ Cloud Storage 非公開バケット ＋ Secret Manager

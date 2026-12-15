@@ -4,6 +4,9 @@ import React, { useState, useEffect, useCallback, useMemo, Suspense } from "reac
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
+import { useToast } from "@/context/ToastContext";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { getErrorMessage } from "@/lib/errors";
 import {
   fetchUserProfile,
   fetchSkillCategories,
@@ -81,6 +84,7 @@ function MyDashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { currentUser, isAuthenticated, isLoading: isAuthLoading } = useCurrentUser();
+  const { showToast } = useToast();
 
   const [profile, setProfile] = useState<UserPublicProfile | null>(null);
   const [categories, setCategories] = useState<SkillCategory[]>([]);
@@ -89,19 +93,21 @@ function MyDashboardContent() {
   const [nextActions, setNextActions] = useState<NextActionsResponse | null>(null);
   const [myProjects, setMyProjects] = useState<MyProjectsResponse | null>(null);
   const [isDataLoading, setIsDataLoading] = useState(true);
-  const [showOnboardedToast, setShowOnboardedToast] = useState(false);
+  const [onboardedDismissed, setOnboardedDismissed] = useState(false);
+  const [deleteCertTargetId, setDeleteCertTargetId] = useState<number | null>(null);
+  const [deletingCert, setDeletingCert] = useState(false);
 
   const tabFromUrl = searchParams.get("tab");
   const activeTab: DashboardTabKey = isValidTab(tabFromUrl) ? tabFromUrl : "overview";
+  const showOnboardedToast = searchParams.get("onboarded") === "1" && !onboardedDismissed;
 
-  // オンボーディング完了直後のウェルカムトースト表示
+  // オンボーディング完了直後のウェルカムトースト自動非表示
   useEffect(() => {
-    if (searchParams.get("onboarded") === "1") {
-      setShowOnboardedToast(true);
-      const timer = setTimeout(() => setShowOnboardedToast(false), 6000);
+    if (searchParams.get("onboarded") === "1" && !onboardedDismissed) {
+      const timer = setTimeout(() => setOnboardedDismissed(true), 6000);
       return () => clearTimeout(timer);
     }
-  }, [searchParams]);
+  }, [searchParams, onboardedDismissed]);
 
   // 初回アクセス時など、未認証の場合はログイン画面へ即時リダイレクト
   useEffect(() => {
@@ -159,9 +165,15 @@ function MyDashboardContent() {
   }, [currentUser]);
 
   useEffect(() => {
-    if (isAuthenticated && currentUser) {
-      loadData();
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && isAuthenticated && currentUser) {
+        void loadData();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, currentUser, loadData]);
 
   // メンタートグル
@@ -234,14 +246,28 @@ function MyDashboardContent() {
   };
 
   // 資格削除
-  const handleDeleteCert = async (userCertId: number) => {
+  const handleDeleteCert = (userCertId: number) => {
     if (!currentUser) return;
-    if (!confirm("この資格を登録から解除しますか？")) return;
+    setDeleteCertTargetId(userCertId);
+  };
+
+  const confirmDeleteCert = async () => {
+    if (!currentUser || deleteCertTargetId === null) return;
+    setDeletingCert(true);
     try {
-      const updated = await deleteUserCertification(currentUser.id, currentUser.id, userCertId);
+      const updated = await deleteUserCertification(
+        currentUser.id,
+        currentUser.id,
+        deleteCertTargetId
+      );
       setProfile(updated);
-    } catch (e) {
+      setDeleteCertTargetId(null);
+      showToast("資格を登録から解除しました", "success");
+    } catch (e: unknown) {
       console.error("Failed to delete certification:", e);
+      showToast(getErrorMessage(e, "資格の解除に失敗しました"), "error");
+    } finally {
+      setDeletingCert(false);
     }
   };
 
@@ -330,7 +356,7 @@ function MyDashboardContent() {
           </div>
           <button
             type="button"
-            onClick={() => setShowOnboardedToast(false)}
+            onClick={() => setOnboardedDismissed(true)}
             className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer"
             aria-label="通知を閉じる"
           >
@@ -720,6 +746,17 @@ function MyDashboardContent() {
           defaultMode="edit"
         />
       )}
+
+      <ConfirmDialog
+        open={deleteCertTargetId !== null}
+        onClose={() => setDeleteCertTargetId(null)}
+        onConfirm={confirmDeleteCert}
+        title="資格登録の解除"
+        description="この資格を登録から解除しますか？"
+        confirmLabel="解除する"
+        variant="danger"
+        loading={deletingCert}
+      />
     </div>
   );
 }

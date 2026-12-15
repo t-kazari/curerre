@@ -1,9 +1,18 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
+import { useToast } from "@/context/ToastContext";
+import { RoleGuard } from "@/components/shared/RoleGuard";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  ROLE_GROUPS,
+  canAuthorCourses,
+  isManagerOrAdmin,
+} from "@/lib/auth/rbac";
+import { getErrorMessage } from "@/lib/errors";
 import {
   fetchCmsDashboard,
   toggleCmsCoursePublish,
@@ -42,6 +51,7 @@ import {
 export default function AdminCoursesPage() {
   const router = useRouter();
   const { currentUser } = useCurrentUser();
+  const { showToast } = useToast();
 
   const [dashboard, setDashboard] = useState<CmsDashboardResponse | null>(null);
   const [categories, setCategories] = useState<SkillCategory[]>([]);
@@ -62,22 +72,12 @@ export default function AdminCoursesPage() {
   const [newDifficulty, setNewDifficulty] = useState<string>("intermediate");
   const [newEstimatedMinutes, setNewEstimatedMinutes] = useState<number>(45);
   const [creating, setCreating] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<CourseAdminSummary | null>(null);
+  const [archiving, setArchiving] = useState(false);
 
-  // トースト通知
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const isAuthorized = canAuthorCourses(currentUser);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
-  };
-
-  const isAuthorized =
-    currentUser?.role === "admin" ||
-    currentUser?.role === "manager" ||
-    currentUser?.role === "creator" ||
-    Boolean(currentUser?.is_mentor);
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     if (!currentUser || !isAuthorized) {
       setLoading(false);
       return;
@@ -92,16 +92,22 @@ export default function AdminCoursesPage() {
       setDashboard(dashData);
       setCategories(catData);
       setTracks(trackData);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUser, isAuthorized]);
 
   useEffect(() => {
-    loadData();
-  }, [currentUser?.id, isAuthorized]);
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadData();
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadData]);
 
   // 公開トグル
   const handleTogglePublish = async (courseId: number, e: React.MouseEvent) => {
@@ -109,26 +115,32 @@ export default function AdminCoursesPage() {
     if (!currentUser) return;
     try {
       const res = await toggleCmsCoursePublish(courseId, currentUser.id);
-      showToast(res.is_published ? "コースを全体公開しました" : "コースを下書き状態にしました");
-      loadData();
-    } catch (err: any) {
-      alert(err.message || "ステータス変更に失敗しました");
+      showToast(res.is_published ? "コースを全体公開しました" : "コースを下書き状態にしました", "success");
+      void loadData();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "ステータス変更に失敗しました"), "error");
     }
   };
 
   // アーカイブ
-  const handleArchive = async (course: CourseAdminSummary, e: React.MouseEvent) => {
+  const handleArchive = (course: CourseAdminSummary, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!currentUser) return;
-    if (!confirm(`コース「${course.title}」をアーカイブ（非公開化）しますか？\n※受講履歴や獲得済みバッジは保持されます。`)) {
-      return;
-    }
+    setArchiveTarget(course);
+  };
+
+  const confirmArchive = async () => {
+    if (!currentUser || !archiveTarget) return;
+    setArchiving(true);
     try {
-      await archiveCmsCourse(course.id, currentUser.id);
-      showToast("コースをアーカイブ（非公開化）しました");
-      loadData();
-    } catch (err: any) {
-      alert(err.message || "アーカイブに失敗しました");
+      await archiveCmsCourse(archiveTarget.id, currentUser.id);
+      showToast("コースをアーカイブ（非公開化）しました", "info");
+      setArchiveTarget(null);
+      void loadData();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "アーカイブに失敗しました"), "error");
+    } finally {
+      setArchiving(false);
     }
   };
 
@@ -138,10 +150,10 @@ export default function AdminCoursesPage() {
     if (!currentUser) return;
     try {
       await unarchiveCmsCourse(course.id, currentUser.id);
-      showToast("コースのアーカイブを解除し、下書き状態に復元しました");
-      loadData();
-    } catch (err: any) {
-      alert(err.message || "アーカイブ解除に失敗しました");
+      showToast("コースのアーカイブを解除し、下書き状態に復元しました", "success");
+      void loadData();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "アーカイブ解除に失敗しました"), "error");
     }
   };
 
@@ -178,8 +190,8 @@ export default function AdminCoursesPage() {
       setNewTitle("");
       setNewDescription("");
       router.push(`/admin/courses/${created.id}/edit`);
-    } catch (err: any) {
-      alert(err.message || "作成に失敗しました");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "作成に失敗しました"), "error");
     } finally {
       setCreating(false);
     }
@@ -194,7 +206,7 @@ export default function AdminCoursesPage() {
   // 編集可否判定
   const canEditCourse = (course: CourseAdminSummary) => {
     if (!currentUser) return false;
-    if (currentUser.role === "admin" || currentUser.role === "manager") return true;
+    if (isManagerOrAdmin(currentUser)) return true;
     if (course.author_id === currentUser.id || course.author_id === null) return true;
     return false;
   };
@@ -216,37 +228,14 @@ export default function AdminCoursesPage() {
     return true;
   });
 
-  if (!currentUser || !isAuthorized) {
-    return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f17] flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white dark:bg-[#121824] rounded-2xl p-8 shadow-sm border border-slate-200 dark:border-slate-800 text-center">
-          <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
-            <Lock className="w-6 h-6" />
-          </div>
-          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200 mb-2">アクセス権限がありません</h2>
-          <p className="text-slate-600 text-sm mb-6">
-            コース作成・管理（CMS）は、管理者、管理職、または教材作成権限を持つクリエイター・メンターのみアクセス可能です。
-          </p>
-          <Link
-            href="/"
-            className="inline-block bg-blue-600 text-white font-semibold px-6 py-2.5 rounded-xl hover:bg-blue-700 transition"
-          >
-            ダッシュボードへ戻る
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-[#0b0f17] py-8 px-4 sm:px-6 lg:px-8">
-      {/* トースト通知 */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-3 border border-slate-700">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-          <span className="text-sm font-medium">{toastMessage}</span>
-        </div>
-      )}
+    <RoleGuard
+      allow={ROLE_GROUPS.COURSE_AUTHORS}
+      allowMentor
+      title="アクセス権限がありません"
+      description="コース作成・管理（CMS）は、管理者、管理職、または教材作成権限を持つクリエイター・メンターのみアクセス可能です。"
+    >
+      <div className="min-h-screen bg-slate-50/50 dark:bg-[#0b0f17] py-8 px-4 sm:px-6 lg:px-8">
 
       <div className="max-w-7xl mx-auto space-y-8">
         {/* ヘッダーエリア */}
@@ -741,6 +730,21 @@ export default function AdminCoursesPage() {
           </div>
         </div>
       )}
-    </div>
+      <ConfirmDialog
+        open={archiveTarget !== null}
+        onClose={() => setArchiveTarget(null)}
+        onConfirm={confirmArchive}
+        title="コースのアーカイブ"
+        description={
+          archiveTarget
+            ? `コース「${archiveTarget.title}」をアーカイブ（非公開化）しますか？※受講履歴や獲得済みバッジは保持されます。`
+            : undefined
+        }
+        confirmLabel="アーカイブする"
+        variant="danger"
+        loading={archiving}
+      />
+      </div>
+    </RoleGuard>
   );
 }

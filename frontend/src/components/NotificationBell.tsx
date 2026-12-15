@@ -26,12 +26,11 @@ export default function NotificationBell() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isOpen, setIsOpen] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(false);
   const [markingAll, setMarkingAll] = useState<boolean>(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // 通知データの取得
+  // 通知データの取得（手動再取得・エラー回復用）
   const loadNotifications = useCallback(async () => {
     if (!currentUser || !isAuthenticated) return;
     try {
@@ -43,21 +42,30 @@ export default function NotificationBell() {
     }
   }, [currentUser, isAuthenticated]);
 
-  // 初回ロード ＆ 30秒ごとのポーリング
+  // 初回ロード・ドロップダウン開時リフレッシュ・30秒ごとのポーリング
   useEffect(() => {
-    loadNotifications();
-    const timer = setInterval(() => {
-      loadNotifications();
-    }, 30000);
-    return () => clearInterval(timer);
-  }, [loadNotifications]);
+    if (!currentUser || !isAuthenticated) return;
+    let active = true;
 
-  // ドロップダウン開閉時の再ロード
-  useEffect(() => {
-    if (isOpen) {
-      loadNotifications();
-    }
-  }, [isOpen, loadNotifications]);
+    const syncNotifications = () => {
+      fetchNotifications(currentUser.id)
+        .then((res) => {
+          if (!active) return;
+          setNotifications(res.notifications || []);
+          setUnreadCount(res.unread_count || 0);
+        })
+        .catch((err) => {
+          console.error("Failed to load notifications:", err);
+        });
+    };
+
+    syncNotifications();
+    const timer = setInterval(syncNotifications, 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [currentUser, isAuthenticated, isOpen]);
 
   // 外側クリック ＆ Escキーでドロップダウンを閉じる
   useEffect(() => {

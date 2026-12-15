@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import {
   MemberUtilizationSummary,
   ProjectAssignmentItem,
@@ -34,60 +34,75 @@ export default function AssignmentFormModal({
   onClose,
   onSaved,
 }: AssignmentFormModalProps) {
+  if (!isOpen || !project) return null;
+  return (
+    <AssignmentFormModalInner
+      key={`${project.id}-${initialAssignment ? `edit-${initialAssignment.id}` : "new"}`}
+      project={project}
+      initialAssignment={initialAssignment}
+      memberUtilizations={memberUtilizations}
+      viewerId={viewerId}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+interface AssignmentFormModalInnerProps extends Omit<AssignmentFormModalProps, "isOpen" | "project"> {
+  project: ProjectItem;
+}
+
+function AssignmentFormModalInner({
+  project,
+  initialAssignment,
+  memberUtilizations,
+  viewerId,
+  onClose,
+  onSaved,
+}: AssignmentFormModalInnerProps) {
   const isEdit = Boolean(initialAssignment);
 
-  const [userId, setUserId] = useState<string>("");
-  const [status, setStatus] = useState("active");
-  const [allocationPct, setAllocationPct] = useState<number>(100);
-  const [roleName, setRoleName] = useState("");
-  const [phases, setPhases] = useState<string[]>([]);
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [billingPrice, setBillingPrice] = useState("");
-  const [costPrice, setCostPrice] = useState("");
-  const [workMemo, setWorkMemo] = useState("");
+  const [userId, setUserId] = useState<string>(() =>
+    initialAssignment
+      ? String(initialAssignment.user_id)
+      : memberUtilizations[0]
+      ? String(memberUtilizations[0].user_id)
+      : ""
+  );
+  const [status, setStatus] = useState(() => initialAssignment?.status || "active");
+  const [allocationPct, setAllocationPct] = useState<number>(
+    () => initialAssignment?.allocation_percentage ?? 100
+  );
+  const [roleName, setRoleName] = useState(() => initialAssignment?.role_name || "");
+  const [phases, setPhases] = useState<string[]>(() =>
+    initialAssignment ? initialAssignment.phases || [] : ["製造", "テスト"]
+  );
+  const [startDate, setStartDate] = useState(() =>
+    initialAssignment
+      ? initialAssignment.start_date || ""
+      : project.start_date || new Date().toISOString().slice(0, 10)
+  );
+  const [endDate, setEndDate] = useState(() =>
+    initialAssignment ? initialAssignment.end_date || "" : project.end_date || ""
+  );
+  const [billingPrice, setBillingPrice] = useState(() =>
+    initialAssignment &&
+    initialAssignment.billing_unit_price !== null &&
+    initialAssignment.billing_unit_price !== undefined
+      ? String(initialAssignment.billing_unit_price)
+      : ""
+  );
+  const [costPrice, setCostPrice] = useState(() =>
+    initialAssignment &&
+    initialAssignment.cost_unit_price !== null &&
+    initialAssignment.cost_unit_price !== undefined
+      ? String(initialAssignment.cost_unit_price)
+      : ""
+  );
+  const [workMemo, setWorkMemo] = useState(() => initialAssignment?.work_memo || "");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setError(null);
-    if (initialAssignment) {
-      setUserId(String(initialAssignment.user_id));
-      setStatus(initialAssignment.status || "active");
-      setAllocationPct(initialAssignment.allocation_percentage ?? 100);
-      setRoleName(initialAssignment.role_name || "");
-      setPhases(initialAssignment.phases || []);
-      setStartDate(initialAssignment.start_date || "");
-      setEndDate(initialAssignment.end_date || "");
-      setBillingPrice(
-        initialAssignment.billing_unit_price !== null &&
-          initialAssignment.billing_unit_price !== undefined
-          ? String(initialAssignment.billing_unit_price)
-          : ""
-      );
-      setCostPrice(
-        initialAssignment.cost_unit_price !== null &&
-          initialAssignment.cost_unit_price !== undefined
-          ? String(initialAssignment.cost_unit_price)
-          : ""
-      );
-      setWorkMemo(initialAssignment.work_memo || "");
-    } else {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      setUserId(memberUtilizations[0] ? String(memberUtilizations[0].user_id) : "");
-      setStatus("active");
-      setAllocationPct(100);
-      setRoleName("");
-      setPhases(["製造", "テスト"]);
-      setStartDate(project?.start_date || todayStr);
-      setEndDate(project?.end_date || "");
-      setBillingPrice("");
-      setCostPrice("");
-      setWorkMemo("");
-    }
-  }, [isOpen, initialAssignment, project, memberUtilizations]);
 
   const selectedMember = useMemo(
     () => memberUtilizations.find((m) => String(m.user_id) === userId) || null,
@@ -102,8 +117,6 @@ export default function AssignmentFormModal({
     }
     return base + (status === "active" ? Number(allocationPct || 0) : 0);
   }, [selectedMember, isEdit, initialAssignment, status, allocationPct]);
-
-  if (!isOpen || !project) return null;
 
   const togglePhase = (phase: string) => {
     setPhases((prev) =>

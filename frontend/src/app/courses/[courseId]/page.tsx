@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, use } from "react";
+import React, { useState, useEffect, useCallback, useRef, use } from "react";
 import Link from "next/link";
 import { useCurrentUser } from "@/context/UserContext";
 import {
@@ -23,11 +23,9 @@ import {
   Circle,
   HelpCircle,
   Award,
-  Clock,
   Sparkles,
   Menu,
   X,
-  ArrowRight,
 } from "lucide-react";
 
 interface CourseDetailPageProps {
@@ -53,13 +51,21 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
   // トースト通知用状態
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const loadCourseAndLesson = async (targetLessonId?: number) => {
+  const isQuizModeRef = useRef(isQuizMode);
+  const currentLessonIdRef = useRef<number | undefined>(currentLesson?.id);
+
+  useEffect(() => {
+    isQuizModeRef.current = isQuizMode;
+    currentLessonIdRef.current = currentLesson?.id;
+  }, [isQuizMode, currentLesson?.id]);
+
+  const loadCourseAndLesson = useCallback(async (targetLessonId?: number) => {
     if (!currentUser) return;
     try {
       const courseData = await fetchCourseDetail(courseId, currentUser.id);
       setCourse(courseData);
 
-      if (!isQuizMode && courseData.lessons.length > 0) {
+      if (!isQuizModeRef.current && courseData.lessons.length > 0) {
         let queryLessonId: number | undefined;
         if (typeof window !== "undefined") {
           const lessonParam = new URLSearchParams(window.location.search).get("lesson");
@@ -68,7 +74,11 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
             queryLessonId = parsed;
           }
         }
-        const nextId = targetLessonId || currentLesson?.id || queryLessonId || courseData.lessons[0].id;
+        const nextId =
+          targetLessonId ||
+          currentLessonIdRef.current ||
+          queryLessonId ||
+          courseData.lessons[0].id;
         const lessonData = await fetchLessonDetail(nextId, currentUser.id);
         setCurrentLesson(lessonData);
       }
@@ -77,11 +87,17 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [courseId, currentUser]);
 
   useEffect(() => {
-    loadCourseAndLesson();
-  }, [courseId, currentUser?.id]);
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadCourseAndLesson();
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadCourseAndLesson]);
 
   const handleSelectLesson = async (lessonId: number) => {
     setIsQuizMode(false);
@@ -261,7 +277,7 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {course.lessons.map((lesson, idx) => {
+                {course.lessons.map((lesson) => {
                   const isSelected = !isQuizMode && currentLesson?.id === lesson.id;
                   return (
                     <button

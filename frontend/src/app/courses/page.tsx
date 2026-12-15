@@ -49,7 +49,13 @@ function CoursesPageContent() {
   }, [currentUser, skillId]);
 
   useEffect(() => {
-    loadTracks();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadTracks();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadTracks]);
 
   const handleClearSkillFilter = () => {

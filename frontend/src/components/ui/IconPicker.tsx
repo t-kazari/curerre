@@ -7,7 +7,6 @@ import {
   Shield,
   Cpu,
   Layers,
-  Sparkles,
   Zap,
   BookOpen,
   Award,

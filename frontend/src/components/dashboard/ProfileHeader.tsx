@@ -2,7 +2,7 @@
 
 import React from "react";
 import { UserPublicProfile } from "@/lib/api";
-import { MessageSquare, Sparkles, Check, ShieldCheck } from "lucide-react";
+import { MessageSquare, Check, ShieldCheck } from "lucide-react";
 
 interface ProfileHeaderProps {
   profile: UserPublicProfile;

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import {
   Radar,
   RadarChart,
@@ -12,7 +12,22 @@ import {
   Tooltip,
 } from "recharts";
 import { UserSkillSummary, JobType, SkillCategory } from "@/lib/api";
-import { Layers, BarChart3, PieChart, Sparkles, TrendingUp, AlertCircle, ArrowRight, Check } from "lucide-react";
+import { BarChart3, PieChart, TrendingUp, AlertCircle, ArrowRight, Check } from "lucide-react";
+
+const emptySubscribe = () => () => {};
+
+function subscribeDarkClass(callback: () => void) {
+  const observer = new MutationObserver(callback);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+  return () => observer.disconnect();
+}
+
+function getIsDarkSnapshot() {
+  return document.documentElement.classList.contains("dark");
+}
 
 interface SkillRadarChartProps {
   userSkills: UserSkillSummary[];
@@ -27,22 +42,18 @@ export default function SkillRadarChart({
   targetJobType,
   targetJobTypeName,
 }: SkillRadarChartProps) {
-  const [isMounted, setIsMounted] = useState(false);
+  const isMounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const isDarkTheme = useSyncExternalStore(
+    subscribeDarkClass,
+    getIsDarkSnapshot,
+    () => false
+  );
   const [viewMode, setViewMode] = useState<"radar" | "bars">("radar");
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<number | "all">("all");
-  const [isDarkTheme, setIsDarkTheme] = useState(false);
-
-  useEffect(() => {
-    setIsMounted(true);
-    const checkDark = () => {
-      setIsDarkTheme(document.documentElement.classList.contains("dark"));
-    };
-    checkDark();
-
-    const observer = new MutationObserver(checkDark);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    return () => observer.disconnect();
-  }, []);
 
   if (!isMounted) {
     return <div className="h-64 flex items-center justify-center text-xs text-slate-400">チャート読み込み中...</div>;
@@ -223,8 +234,8 @@ export default function SkillRadarChart({
                     color: isDarkTheme ? "#f8fafc" : "#0f172a",
                     boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
                   }}
-                  formatter={(value: any, name: any) => [
-                    `Lv.${value}`,
+                  formatter={(value, name) => [
+                    `Lv.${value ?? ""}`,
                     name === "currentLevel" ? "現在のレベル" : `${targetJobTypeName || "目標職種"}基準`,
                   ]}
                 />

@@ -4,6 +4,11 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
+import { useToast } from "@/context/ToastContext";
+import { RoleGuard } from "@/components/shared/RoleGuard";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ROLE_GROUPS, canApproveDrafts } from "@/lib/auth/rbac";
+import { getErrorMessage } from "@/lib/errors";
 import {
   AdminDraftsResponse,
   ArticleSummary,
@@ -24,21 +29,26 @@ import {
   Eye,
   Edit3,
   AlertTriangle,
-  Lock,
   Search,
   ChevronDown,
   ChevronUp,
   User as UserIcon,
   Clock,
-  Sparkles,
   RefreshCw,
 } from "lucide-react";
 
 type ReviewTabKey = "all" | "articles" | "snippets" | "courses";
 
+type PendingPublishTarget =
+  | { type: "article"; item: ArticleSummary }
+  | { type: "snippet"; item: CodeSnippet }
+  | { type: "course"; item: CourseAdminSummary }
+  | null;
+
 export default function AdminReviewsPage() {
   const router = useRouter();
   const { currentUser, isAuthenticated, isLoading: isAuthLoading } = useCurrentUser();
+  const { showToast } = useToast();
 
   const [data, setData] = useState<AdminDraftsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -47,15 +57,9 @@ export default function AdminReviewsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedSnippets, setExpandedSnippets] = useState<Record<number, boolean>>({});
   const [publishingKey, setPublishingKey] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [pendingPublish, setPendingPublish] = useState<PendingPublishTarget>(null);
 
-  const isReviewer =
-    currentUser?.role === "admin" || currentUser?.role === "manager";
-
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
-  };
+  const isReviewer = canApproveDrafts(currentUser);
 
   useEffect(() => {
     if (!isAuthLoading && !isAuthenticated) {
@@ -83,77 +87,88 @@ export default function AdminReviewsPage() {
   }, [currentUser, isReviewer]);
 
   useEffect(() => {
-    if (isAuthenticated && currentUser && isReviewer) {
-      loadDrafts();
-    } else if (!isAuthLoading) {
-      setLoading(false);
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      if (isAuthenticated && currentUser && isReviewer) {
+        void loadDrafts();
+      } else if (!isAuthLoading) {
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, currentUser, isReviewer, isAuthLoading, loadDrafts]);
 
-  const handlePublishArticle = async (article: ArticleSummary) => {
+  const handlePublishArticle = (article: ArticleSummary) => {
     if (!currentUser) return;
-    if (
-      !confirm(
-        `技術記事「${article.title}」（作成者: ${article.author_name}）を承認して社内公開しますか？\n※公開前に社外秘・顧客固有名詞・機密情報が含まれていないかご確認ください。`
-      )
-    ) {
-      return;
-    }
-
-    const key = `article-${article.id}`;
-    setPublishingKey(key);
-    try {
-      await publishArticleApi(article.id, true, currentUser.id);
-      showToast(`技術記事「${article.title}」を承認・公開しました（作成者へ通知送信）`);
-      await loadDrafts();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "記事の公開に失敗しました。");
-    } finally {
-      setPublishingKey(null);
-    }
+    setPendingPublish({ type: "article", item: article });
   };
 
-  const handlePublishSnippet = async (snippet: CodeSnippet) => {
+  const handlePublishSnippet = (snippet: CodeSnippet) => {
     if (!currentUser) return;
-    if (
-      !confirm(
-        `コードスニペット「${snippet.title}」（作成者: ${snippet.author_name}）を承認して社内公開しますか？\n※公開前にAPIキーや顧客固有コードが含まれていないかご確認ください。`
-      )
-    ) {
-      return;
-    }
-
-    const key = `snippet-${snippet.id}`;
-    setPublishingKey(key);
-    try {
-      await publishSnippetApi(snippet.id, true, currentUser.id);
-      showToast(`スニペット「${snippet.title}」を承認・公開しました（作成者へ通知送信）`);
-      await loadDrafts();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "スニペットの公開に失敗しました。");
-    } finally {
-      setPublishingKey(null);
-    }
+    setPendingPublish({ type: "snippet", item: snippet });
   };
 
-  const handlePublishCourse = async (course: CourseAdminSummary) => {
+  const handlePublishCourse = (course: CourseAdminSummary) => {
     if (!currentUser) return;
-    if (
-      !confirm(
-        `学習コース「${course.title}」（作成者: ${course.author_name || "未設定"}）を承認して全体公開しますか？\n※単元・クイズ構成に問題がないかご確認ください。`
-      )
-    ) {
+    setPendingPublish({ type: "course", item: course });
+  };
+
+  const executeConfirmPublish = async () => {
+    if (!currentUser || !pendingPublish) return;
+
+    if (pendingPublish.type === "article") {
+      const article = pendingPublish.item;
+      const key = `article-${article.id}`;
+      setPublishingKey(key);
+      try {
+        await publishArticleApi(article.id, true, currentUser.id);
+        showToast(
+          `技術記事「${article.title}」を承認・公開しました（作成者へ通知送信）`,
+          "success"
+        );
+        setPendingPublish(null);
+        await loadDrafts();
+      } catch (err: unknown) {
+        showToast(getErrorMessage(err, "記事の公開に失敗しました。"), "error");
+      } finally {
+        setPublishingKey(null);
+      }
       return;
     }
 
+    if (pendingPublish.type === "snippet") {
+      const snippet = pendingPublish.item;
+      const key = `snippet-${snippet.id}`;
+      setPublishingKey(key);
+      try {
+        await publishSnippetApi(snippet.id, true, currentUser.id);
+        showToast(
+          `スニペット「${snippet.title}」を承認・公開しました（作成者へ通知送信）`,
+          "success"
+        );
+        setPendingPublish(null);
+        await loadDrafts();
+      } catch (err: unknown) {
+        showToast(getErrorMessage(err, "スニペットの公開に失敗しました。"), "error");
+      } finally {
+        setPublishingKey(null);
+      }
+      return;
+    }
+
+    const course = pendingPublish.item;
     const key = `course-${course.id}`;
     setPublishingKey(key);
     try {
       await toggleCmsCoursePublish(course.id, currentUser.id);
-      showToast(`学習コース「${course.title}」を承認・公開しました`);
+      showToast(`学習コース「${course.title}」を承認・公開しました`, "success");
+      setPendingPublish(null);
       await loadDrafts();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "コースの公開に失敗しました。");
+      showToast(getErrorMessage(err, "コースの公開に失敗しました。"), "error");
     } finally {
       setPublishingKey(null);
     }
@@ -209,37 +224,6 @@ export default function AdminReviewsPage() {
     }
   };
 
-  if (isAuthLoading || (!isAuthenticated && !currentUser)) {
-    return (
-      <div className="flex flex-col items-center justify-center py-32 space-y-4">
-        <div className="w-10 h-10 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs text-slate-500 dark:text-slate-400">セッションを確認しています...</p>
-      </div>
-    );
-  }
-
-  if (!isReviewer) {
-    return (
-      <div className="max-w-lg mx-auto mt-16 p-8 bg-white dark:bg-[#121824] rounded-2xl border border-rose-200 dark:border-rose-900 shadow-xs text-center space-y-4">
-        <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
-          <Lock className="w-6 h-6" />
-        </div>
-        <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-          承認者専用画面です（403）
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-          下書きレビュー・公開承認画面は管理職（manager）および管理者（admin）のみアクセスできます。
-        </p>
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
-        >
-          マイダッシュボードへ戻る
-        </Link>
-      </div>
-    );
-  }
-
   const counts = data?.counts || {
     articles: data?.articles.length || 0,
     snippets: data?.snippets.length || 0,
@@ -257,15 +241,12 @@ export default function AdminReviewsPage() {
     (showCourses && filteredCourses.length > 0);
 
   return (
-    <div className="space-y-6 pb-16">
-      {/* トースト */}
-      {toast && (
-        <div className="fixed top-20 right-6 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-2.5 border border-slate-700">
-          <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="text-xs font-bold">{toast}</span>
-        </div>
-      )}
-
+    <RoleGuard
+      allow={ROLE_GROUPS.MANAGERS}
+      title="承認者専用画面です（403）"
+      description="下書きレビュー・公開承認画面は管理職（manager）および管理者（admin）のみアクセスできます。"
+    >
+      <div className="space-y-6 pb-16">
       {/* ヘッダー */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -644,6 +625,31 @@ export default function AdminReviewsPage() {
           )}
         </div>
       )}
-    </div>
+      <ConfirmDialog
+        open={pendingPublish !== null}
+        onClose={() => setPendingPublish(null)}
+        onConfirm={executeConfirmPublish}
+        title={
+          pendingPublish?.type === "article"
+            ? "技術記事の承認・社内公開"
+            : pendingPublish?.type === "snippet"
+            ? "コードスニペットの承認・社内公開"
+            : "学習コースの承認・全体公開"
+        }
+        description={
+          pendingPublish?.type === "article"
+            ? `技術記事「${pendingPublish.item.title}」（作成者: ${pendingPublish.item.author_name}）を承認して社内公開しますか？※公開前に社外秘・顧客固有名詞・機密情報が含まれていないかご確認ください。`
+            : pendingPublish?.type === "snippet"
+            ? `コードスニペット「${pendingPublish.item.title}」（作成者: ${pendingPublish.item.author_name}）を承認して社内公開しますか？※公開前にAPIキーや顧客固有コードが含まれていないかご確認ください。`
+            : pendingPublish?.type === "course"
+            ? `学習コース「${pendingPublish.item.title}」（作成者: ${pendingPublish.item.author_name || "未設定"}）を承認して全体公開しますか？※単元・クイズ構成に問題がないかご確認ください。`
+            : undefined
+        }
+        confirmLabel="承認して公開"
+        variant="primary"
+        loading={publishingKey !== null}
+      />
+      </div>
+    </RoleGuard>
   );
 }

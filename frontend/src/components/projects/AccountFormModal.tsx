@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   AccountItem,
   AccountPayload,
@@ -28,50 +28,42 @@ export default function AccountFormModal({
   onClose,
   onSaved,
 }: AccountFormModalProps) {
+  if (!isOpen) return null;
+  return (
+    <AccountFormModalInner
+      key={initialAccount ? `edit-${initialAccount.id}` : "new"}
+      initialAccount={initialAccount}
+      users={users}
+      viewerId={viewerId}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function AccountFormModalInner({
+  initialAccount,
+  users,
+  viewerId,
+  onClose,
+  onSaved,
+}: Omit<AccountFormModalProps, "isOpen">) {
   const isEdit = Boolean(initialAccount);
 
-  const [name, setName] = useState("");
-  const [importance, setImportance] = useState("B");
-  const [industry, setIndustry] = useState("");
-  const [isInhouse, setIsInhouse] = useState(false);
-  const [salesOwnerId, setSalesOwnerId] = useState<string>("");
-  const [location, setLocation] = useState("");
-  const [websiteUrl, setWebsiteUrl] = useState("");
-  const [description, setDescription] = useState("");
-  const [internalNotes, setInternalNotes] = useState("");
+  const [name, setName] = useState(initialAccount?.name || "");
+  const [importance, setImportance] = useState(initialAccount?.importance || "B");
+  const [industry, setIndustry] = useState(initialAccount?.industry || "");
+  const [isInhouse, setIsInhouse] = useState(Boolean(initialAccount?.is_inhouse));
+  const [salesOwnerId, setSalesOwnerId] = useState<string>(
+    initialAccount?.sales_owner_id ? String(initialAccount.sales_owner_id) : ""
+  );
+  const [location, setLocation] = useState(initialAccount?.location || "");
+  const [websiteUrl, setWebsiteUrl] = useState(initialAccount?.website_url || "");
+  const [description, setDescription] = useState(initialAccount?.description || "");
+  const [internalNotes, setInternalNotes] = useState(initialAccount?.internal_notes || "");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setError(null);
-    if (initialAccount) {
-      setName(initialAccount.name || "");
-      setImportance(initialAccount.importance || "B");
-      setIndustry(initialAccount.industry || "");
-      setIsInhouse(Boolean(initialAccount.is_inhouse));
-      setSalesOwnerId(
-        initialAccount.sales_owner_id ? String(initialAccount.sales_owner_id) : ""
-      );
-      setLocation(initialAccount.location || "");
-      setWebsiteUrl(initialAccount.website_url || "");
-      setDescription(initialAccount.description || "");
-      setInternalNotes(initialAccount.internal_notes || "");
-    } else {
-      setName("");
-      setImportance("B");
-      setIndustry("");
-      setIsInhouse(false);
-      setSalesOwnerId("");
-      setLocation("");
-      setWebsiteUrl("");
-      setDescription("");
-      setInternalNotes("");
-    }
-  }, [isOpen, initialAccount]);
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

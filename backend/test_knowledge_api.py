@@ -163,9 +163,10 @@ def test_article_tags_and_ranking_and_contributor_badge():
 
 def test_study_event_completion_workflow():
     # イベント作成（skill_id=1 を指定）
-    from datetime import datetime, timedelta
-    start = (datetime.utcnow() + timedelta(days=1)).isoformat()
-    end = (datetime.utcnow() + timedelta(days=1, hours=2)).isoformat()
+    from datetime import timedelta
+    from app.core.time import utc_now
+    start = (utc_now() + timedelta(days=1)).isoformat()
+    end = (utc_now() + timedelta(days=1, hours=2)).isoformat()
     event_payload = {
         'title': 'スキル加点テスト勉強会',
         'description': '登壇+2pt/参加+1ptの検証勉強会',

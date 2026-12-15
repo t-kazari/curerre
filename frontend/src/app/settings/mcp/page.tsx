@@ -55,9 +55,15 @@ export default function McpSettingsPage() {
   }, [currentUser]);
 
   useEffect(() => {
-    if (isAuthenticated && currentUser) {
-      loadTokens();
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && isAuthenticated && currentUser) {
+        void loadTokens();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [isAuthenticated, currentUser, loadTokens]);
 
   const handleCreateToken = async (name: string, expiresInDays: number) => {

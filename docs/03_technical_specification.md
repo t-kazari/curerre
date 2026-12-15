@@ -5,6 +5,7 @@
 
 ## 目次
 1. [システムアーキテクチャ概要](#1-システムアーキテクチャ概要)
+   - [1-4. モジュラーコード構成 ＆ 新機能追加規約](#1-4-モジュラーコード構成--新機能追加規約)
 2. [技術スタック詳細](#2-技術スタック詳細)
 3. [データベース物理設計（全44テーブル・マイグレーション）](#3-データベース物理設計全44テーブルマイグレーション)
 4. [画面ルート（全21画面）＆ 主要APIエンドポイント仕様](#4-画面ルート全21画面--主要apiエンドポイント仕様)
@@ -73,6 +74,37 @@ flowchart TB
 * `currere-mcp` はデータベースや Secret Manager（DB接続文字列・JWT鍵）を直接保持しない。
 * `PatAuthMiddleware` がリクエストごとに `Authorization: Bearer currere_pat_...` を受け取り、`currere-backend` の `/api/mcp/tools/verify` へ検証依頼するステートレス HTTP（`stateless_http=True`）設計のため、Cloud Run のオートスケール・複数インスタンス起動時でもセッション不整合が起きない。
 
+### 1-4. モジュラーコード構成 ＆ 新機能追加規約
+保守性と機能追加のしやすさを高めるため、バックエンドは **層別×ドメイン分割（Layered by Tech, Sliced by Domain）**、フロントエンドは **ドメイン別 Vertical Slice（`features/`）＋共通基盤** 構成を採用している。
+
+#### (1) バックエンド構成（`backend/app/`）
+| ディレクトリ / ファイル | 役割・分割内容 |
+| :--- | :--- |
+| `main.py` (118行) | FastAPI アプリ生成、`require_jwt_for_api`、CORS、`register_routers(app)`、既存互換 re-export |
+| `core/` (7モジュール) | `config.py`（環境変数・CORS）, `database.py`, `security.py`（bcrypt/JWT/PAT）, `deps.py`（認証・RBAC DI）, `migrations.py`, `storage.py`, `time.py`（`utc_now`） |
+| `models/` (9ドメイン) | `user`, `skill`, `lms`, `knowledge`, `engagement`, `event`, `career`, `mcp`, `project`（全44テーブルを `__init__.py` で固定順ロード） |
+| `schemas/` (16ドメイン) | Pydantic v2 `ConfigDict(from_attributes=True)` 準拠の入出力スキーマ（`__init__.py` 互換維持） |
+| `services/shared/` (5モジュール) | `audit`, `notifications`, `permissions`, `badges`, `formatting`（他ドメインサービス参照禁止のDAG共通層） |
+| `services/` (16ドメイン) | `analytics`, `bookmarks`, `career`, `career_export`, `cms`, `events`, `knowledge`, `lms`, `matrix`, `mcp`, `notifications`, `onboarding`, `projects`, `skills`, `skill_cms`, `users` |
+| `routers/` (17ドメイン) | ドメイン別 `APIRouter`（静的パス優先登録、ルーター内での直接DB操作を排除しサービス層へ委譲） |
+| `seeds/` (7ドメイン) | `base`, `lms`, `knowledge`, `notifications`, `events`, `career`, `projects`（`__init__.py` で統合投入） |
+| 互換シム（5ファイル） | `crud.py`, `seed.py`, `career_export.py`, `database.py`, `auth.py`（既存インポートとの後方互換を維持） |
+
+#### (2) フロントエンド構成（`frontend/src/`）
+| ディレクトリ / ファイル | 役割・分割内容 |
+| :--- | :--- |
+| `lib/api/` (16ファイル) | `client.ts`（204/205対応・Blob/FormData・401通知）、`types/common.ts`、13ドメインモジュール、`index.ts`（互換バレル） |
+| `lib/auth/rbac.ts` / `errors.ts` / `server/backendProxy.ts` | 5ロール型・`ROLE_GROUPS`・権限ヘルパ、`getErrorMessage`、Route Handler 共通の `BACKEND_URL` 解決 |
+| `context/` | `UserContext.tsx`（401自動ログアウト購読）, `ThemeContext.tsx`（テーマ単一管理）, `ToastContext.tsx`（トースト通知） |
+| `components/ui/` | 汎用UIプリミティブ（`Button`, `Modal`, `ConfirmDialog`, `Tabs`, `LoadingState`, `EmptyState`, `PageHeader`, `RoleBadge`, `Card`, `Badge` 等） |
+| `components/shared/` | `RoleGuard.tsx`, `MarkdownRenderer.tsx`, `MarkdownEditor.tsx`（Paste/Drop画像アップロード共通化） |
+| `components/layout/` & `Navbar.tsx` | `navItems.ts`, `DesktopNav.tsx`, `MobileDrawer.tsx`, `UserMenu.tsx`, `OnboardingHeader.tsx` |
+| `features/` (8ドメイン) | `admin-skills`, `analytics`, `article-detail`, `course-editor`, `events`, `knowledge`, `projects`, `talent`（各 `hooks/` + `components/` + 薄い `app/*/page.tsx`） |
+
+#### (3) 新機能を追加する際の標準手順
+* **Backend**: `models/<domain>.py` → `schemas/<domain>.py` → `services/<domain>.py`（横断処理は `services/shared/` のみ参照）→ `routers/<domain>.py`（`Depends(get_current_user / require_roles)` 使用）→ `routers/__init__.py` 登録 → `test_<domain>_api.py`（`conftest.py` の分離DB使用）。
+* **Frontend**: `lib/api/<domain>.ts`（`lib/api/index.ts` 再公開）→ `features/<domain>/hooks/`（`useToast()`・`getErrorMessage` 利用、`alert`/`confirm` 禁止）→ `features/<domain>/components/`（`components/ui/` 再利用）→ 薄い `app/<route>/page.tsx`（`<RoleGuard>` 利用）。
+
 ---
 
 ## 2. 技術スタック詳細
@@ -94,7 +126,7 @@ flowchart TB
 
 ## 3. データベース物理設計（全44テーブル・マイグレーション）
 
-`backend/app/models.py` および `backend/migrate_sqlite_to_pg.py`（`TABLE_ORDER`）に定義された **全 44 テーブル** の構成である（PostgreSQL 予約語との衝突回避のため `app_user` 等を採用）。
+`backend/app/models/`（9ドメイン分割、`__init__.py` で一括登録）および `backend/migrate_sqlite_to_pg.py`（`TABLE_ORDER`）に定義された **全 44 テーブル** の構成である（PostgreSQL 予約語との衝突回避のため `app_user` 等を採用）。
 
 ### 3-1. ドメイン別テーブル一覧（全 44 テーブル）
 
@@ -141,8 +173,8 @@ flowchart TB
 | `project_assignment` | `project_id`, `user_id`, `status`, `allocation_percentage`, `phases`, `billing_unit_price`, `cost_unit_price`, `work_memo` | `INTEGER` FK / `INTEGER` `100` / `INTEGER` | N:N兼務アサイン。稼働率(%)合算により100%超過負荷・0%待機・60日以内リリース予定を算出。単価/原価は管理系ロールのみ閲覧可 |
 
 ### 3-3. データベース接続 ＆ 冪等マイグレーション
-* `backend/app/database.py`: 環境変数 `DATABASE_URL` が `postgresql` / `postgres://` で始まる場合は PostgreSQL 用コネクションプール設定（`pool_size=5`, `max_overflow=5`, `pool_pre_ping=True`, `pool_recycle=300`）を使用。未設定時は Cloud Run 上なら `/tmp/skill_platform.db`、ローカルなら `./skill_platform.db` にフォールバックする。
-* `run_schema_migrations()`（起動時自動実行）: `sqlalchemy.inspect` で既存カラムを検証し、SQLite・PostgreSQL 16 の双方に対して不足カラムの `ALTER TABLE`（`project.account_id` 追加やレガシー `project` 行の `client_account` 自動生成・バックフィルを含む）や初期デフォルト補完を冪等に実行する。
+* `backend/app/core/database.py`（互換シム：`backend/app/database.py`）: 環境変数 `DATABASE_URL` が `postgresql` / `postgres://` で始まる場合は PostgreSQL 用コネクションプール設定（`pool_size=5`, `max_overflow=5`, `pool_pre_ping=True`, `pool_recycle=300`）を使用。未設定時は Cloud Run 上なら `/tmp/skill_platform.db`、ローカルなら `./skill_platform.db` にフォールバックする。
+* `run_schema_migrations()`（`backend/app/core/migrations.py`、起動時自動実行）: `sqlalchemy.inspect` で既存カラムを検証し、SQLite・PostgreSQL 16 の双方に対して不足カラムの `ALTER TABLE`（`project.account_id` 追加やレガシー `project` 行の `client_account` 自動生成・バックフィルを含む）や初期デフォルト補完（`ensure_default_passwords()` は未設定行が 0 件の場合 bcrypt 計算をスキップ）を冪等に実行する。
 
 ---
 
@@ -161,7 +193,7 @@ flowchart TB
 | **AI連携設定** | `/settings/mcp` | PAT発行・失効、Antigravity / Claude Code 接続ガイド |
 | **管理・分析** | `/admin/courses`, `/admin/courses/[courseId]/edit`, `/admin/reviews`, `/admin/matrix`, `/admin/skills`, `/analytics`, `/supervisors` | コースCMS、**下書き承認レビュー**、全社マトリクス、スキル定義、統合アナリティクス、N:N上長管理 |
 
-### 4-2. 主要バックエンド API（`backend/app/main.py`）
+### 4-2. 主要バックエンド API（`backend/app/routers/` 全17ドメインルーター）
 | 機能領域 | メソッド & エンドポイント | 説明 |
 | :--- | :--- | :--- |
 | **認証・アカウント** | `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/change-password` | JWT発行、ログイン中ユーザー取得（ロール・未承認件数サマリ含む）、パスワード変更（8文字以上） |
@@ -201,12 +233,14 @@ flowchart TB
 * `user_supervisor` テーブル（N:N）をもとに、対象ユーザーから上長方向へ幅優先探索（BFS、`visited` セットによる循環参照防止）を実行し、直属上長だけでなく部門長・本部長などの上位上長も部下の業務経歴書・スキル詳細を閲覧可能にしている。
 
 ### 5-3. 認証トークン・全画面ガード ＆ MCP 公開安全ガード
-1. **JWT（Webセッション）＆ 全API強制認証**:
-   * `HS256`、有効期限 7 日間（`ACCESS_TOKEN_EXPIRE_MINUTES = 10080`）、パスワードは `bcrypt` でハッシュ化。
-   * バックエンドの HTTP ミドルウェア `require_jwt_for_api` により、`POST /api/auth/login`・`/api/mcp/tools/*`（PAT認証必須）・非 `/api/` パス・`OPTIONS` を除く **全 `/api/*` エンドポイントで Bearer JWT 検証とユーザー実在確認を強制**し、未認証アクセスを `401 Unauthorized` で遮断する。
+1. **JWT（Webセッション）・RBAC DI 統一 ＆ IDOR（なりすまし）対策**:
+   * `HS256`、有効期限 7 日間（`ACCESS_TOKEN_EXPIRE_MINUTES = 10080`）、パスワードは `bcrypt` でハッシュ化。CORS は `ALLOW_ALL_ORIGINS` / `ALLOWED_ORIGINS` 環境変数で制御する。
+   * HTTP ミドルウェア `require_jwt_for_api` が `POST /api/auth/login`・`/api/mcp/tools/*`・非 `/api/` パス・`OPTIONS` を除く **全 `/api/*` エンドポイントで Bearer JWT を検証して `request.state.jwt_user_id` をセット**し、各ルーターの FastAPI 依存性注入（`app/core/deps.py` の `get_current_user` / `require_roles` / `require_cms_editor`）が 1 リクエスト 1 DB セッション・1 クエリでユーザー実在確認と権限判定を行う。
+   * クエリ/フォーム引数の `viewer_id` / `sender_id` は互換のため一時受理しつつ、内部処理では常に認証済み `current_user.id` を正（Single Source of Truth）として使用し、他者ID指定によるなりすましを無効化している。
    * 全社スキルマトリクスの CSV 出力（`/api/matrix/export-csv`）も、`downloadSkillMatrixCsv` による `Authorization: Bearer` ヘッダ付き Blob ダウンロード方式を採用している。
-2. **フロントエンド共通認証ガード (`AuthGuard`)**:
-   * `layout.tsx` 配下に共通配置された `AuthGuard` が全ルートの描画前に認証状態を確認する。未認証時はヘッダ (`Navbar`)・ページ本体を一切描画せず `/login?redirect=...` へ即時リダイレクトし、`UserContext` でも未認証時の保護 API 呼び出しを抑止する。
+2. **フロントエンド共通認証ガード (`AuthGuard`)・RBAC (`RoleGuard`)・UX 統一**:
+   * `layout.tsx` 配下に `ThemeProvider`・`UserProvider`・`ToastProvider`・`AuthGuard` を配置。未認証時はヘッダ (`Navbar`)・ページ本体を一切描画せず `/login?redirect=...` へ即時リダイレクトし、`UserContext` でも 401 失効時の自動ログアウト購読と未認証時の保護 API 呼び出し抑止を行う。
+   * 各管理画面の権限ガードは `lib/auth/rbac.ts` と `<RoleGuard>` に統一し、操作通知・確認は `useToast()` と `<ConfirmDialog>` へ集約している（ブラウザ標準 `alert` / `confirm` 排除）。
    * `/login` 画面では `Navbar` を非表示とし、右上にライト／ダークモード切替ボタンのみを配置する。
 3. **PAT（`currere_pat_...`）**:
    * 発行上限：1ユーザーにつき有効トークン最大 5 本、有効期限：1〜365日（無期限発行不可）。
@@ -242,19 +276,23 @@ npm install
 npm run dev
 ```
 
-### 6-2. 自動テスト・ビルド検証コマンド
+### 6-2. 自動テスト・ビルド・静的解析コマンド
 ```powershell
-# バックエンド単体・統合テスト (FastAPI + MCP API + 業務経歴書 + オンボーディング)
+# バックエンド単体・統合テスト (78 tests: OpenAPIスナップショット・RBAC/IDOR・全API。conftest.py により一時DBへ分離)
 cd backend
 .\venv\Scripts\python.exe -m pytest -v
 
-# リモート MCP サーバ単体テスト (FastMCP ツール・認証ミドルウェア)
+# DB移行スクリプト ドライラン (全44テーブル・順序検証)
+.\venv\Scripts\python.exe migrate_sqlite_to_pg.py --dry-run
+
+# リモート MCP サーバ単体テスト (FastMCP ツール・認証ミドルウェア: 3 tests)
 cd ..\mcp_server
 ..\backend\venv\Scripts\python.exe -m pytest -v
 
-# フロントエンド 本番ビルド検証
+# フロントエンド 本番ビルド ＆ ESLint 検証 (0 errors / 0 warnings)
 cd ..\frontend
 npm run build
+npm run lint
 ```
 
 ---

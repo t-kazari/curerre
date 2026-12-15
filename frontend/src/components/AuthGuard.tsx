@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
+import { useTheme } from "@/context/ThemeContext";
 import Navbar from "@/components/Navbar";
 import { Moon, Sun } from "lucide-react";
 
@@ -15,32 +16,9 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { isAuthenticated, isLoading } = useCurrentUser();
-  const [isDark, setIsDark] = useState(false);
+  const { isDark, toggleTheme } = useTheme();
 
   const isLoginPage = pathname === "/login";
-
-  useEffect(() => {
-    const savedTheme = typeof window !== "undefined" ? localStorage.getItem("currere_theme") : null;
-    if (savedTheme === "dark") {
-      document.documentElement.classList.add("dark");
-      setIsDark(true);
-    } else {
-      document.documentElement.classList.remove("dark");
-      setIsDark(false);
-    }
-  }, [pathname]);
-
-  const toggleTheme = () => {
-    if (isDark) {
-      document.documentElement.classList.remove("dark");
-      localStorage.setItem("currere_theme", "light");
-      setIsDark(false);
-    } else {
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("currere_theme", "dark");
-      setIsDark(true);
-    }
-  };
 
   useEffect(() => {
     if (!isLoginPage && !isLoading && !isAuthenticated) {

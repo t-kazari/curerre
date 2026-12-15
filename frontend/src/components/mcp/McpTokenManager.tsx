@@ -15,6 +15,8 @@ import {
   CheckCircle2,
   XCircle,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useToast } from "@/context/ToastContext";
 
 interface McpTokenManagerProps {
   tokens: McpTokenSummary[];
@@ -42,10 +44,12 @@ export default function McpTokenManager({
   onRevokeToken,
   onClearLatestToken,
 }: McpTokenManagerProps) {
+  const { showToast } = useToast();
   const [name, setName] = useState("");
   const [expiresInDays, setExpiresInDays] = useState<number>(90);
   const [isCreating, setIsCreating] = useState(false);
   const [revokingId, setRevokingId] = useState<number | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<McpTokenSummary | null>(null);
   const [copiedPlain, setCopiedPlain] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -83,17 +87,22 @@ export default function McpTokenManager({
     }
   };
 
-  const handleRevoke = async (token: McpTokenSummary) => {
-    if (
-      !confirm(
-        `APIトークン「${token.name}」(${token.token_prefix}...) を即時失効しますか？\nこのトークンを使用している AI ツールは直ちに接続できなくなります。`
-      )
-    ) {
-      return;
-    }
-    setRevokingId(token.id);
+  const handleRevoke = (token: McpTokenSummary) => {
+    setRevokeTarget(token);
+  };
+
+  const confirmRevoke = async () => {
+    if (!revokeTarget) return;
+    const target = revokeTarget;
+    setRevokingId(target.id);
     try {
-      await onRevokeToken(token.id, token.name);
+      await onRevokeToken(target.id, target.name);
+      setRevokeTarget(null);
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error ? err.message : "APIトークンの失効に失敗しました",
+        "error"
+      );
     } finally {
       setRevokingId(null);
     }
@@ -344,7 +353,7 @@ export default function McpTokenManager({
                       {!t.revoked_at ? (
                         <button
                           type="button"
-                          onClick={() => void handleRevoke(t)}
+                          onClick={() => handleRevoke(t)}
                           disabled={revokingId === t.id}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/80 bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950 text-rose-700 dark:text-rose-300 text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer"
                         >
@@ -362,6 +371,29 @@ export default function McpTokenManager({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        onClose={() => {
+          if (revokingId === null) setRevokeTarget(null);
+        }}
+        onConfirm={confirmRevoke}
+        title="APIトークンを失効しますか？"
+        description={
+          revokeTarget ? (
+            <>
+              APIトークン「<strong>{revokeTarget.name}</strong>」（
+              <span className="font-mono">{revokeTarget.token_prefix}...</span>
+              ）を即時失効しますか？
+              <br />
+              このトークンを使用している AI ツールは直ちに接続できなくなります。
+            </>
+          ) : undefined
+        }
+        confirmLabel="失効する"
+        variant="danger"
+        loading={revokeTarget !== null && revokingId === revokeTarget.id}
+      />
     </div>
   );
 }

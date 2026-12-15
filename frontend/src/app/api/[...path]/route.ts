@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getBackendBaseUrl } from "@/lib/server/backendProxy";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -16,14 +17,6 @@ const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
   "connection",
   "content-length",
 ]);
-
-function getBackendBaseUrl(): string {
-  return (
-    process.env.BACKEND_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://127.0.0.1:8000"
-  ).replace(/\/+$/, "");
-}
 
 async function proxyRequest(
   req: NextRequest,

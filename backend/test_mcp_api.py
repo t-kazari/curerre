@@ -1,7 +1,8 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 from fastapi.testclient import TestClient
 
 from app import auth, models
+from app.core.time import utc_now
 from app.database import SessionLocal
 from app.main import app
 
@@ -82,7 +83,7 @@ def test_pat_lifecycle_limits_and_security():
         db = SessionLocal()
         try:
             row = db.query(models.UserApiToken).filter(models.UserApiToken.id == created_ids[1]).first()
-            row.expires_at = datetime.utcnow() - timedelta(minutes=5)
+            row.expires_at = utc_now() - timedelta(minutes=5)
             db.commit()
         finally:
             db.close()

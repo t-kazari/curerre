@@ -8,7 +8,7 @@ interface CertificationCardProps {
   userCertifications: UserCertification[];
   allCertifications: Certification[];
   onAddCert: (certId: number, acquiredDate?: string) => Promise<void>;
-  onDeleteCert: (userCertId: number) => Promise<void>;
+  onDeleteCert: (userCertId: number) => Promise<void> | void;
 }
 
 export default function CertificationCard({

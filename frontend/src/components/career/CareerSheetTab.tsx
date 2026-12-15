@@ -36,6 +36,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 interface CareerSheetTabProps {
   targetUserId: number;
@@ -74,6 +75,12 @@ export default function CareerSheetTab({
   const [importCandidates, setImportCandidates] = useState<ProjectAssignmentItem[]>([]);
   const [loadingImports, setLoadingImports] = useState(false);
   const [importingAssignmentId, setImportingAssignmentId] = useState<number | null>(null);
+
+  type PendingConfirmAction =
+    | { type: "import"; assign: ProjectAssignmentItem }
+    | { type: "export"; format: "xlsx" | "pdf" }
+    | null;
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction>(null);
 
   const isOwnSheet = currentUser?.id === targetUserId;
 
@@ -131,7 +138,14 @@ export default function CareerSheetTab({
   }, [currentUser, targetUserId, hydrateFromResponse]);
 
   useEffect(() => {
-    loadSheet();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      void loadSheet();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadSheet]);
 
   const handleOpenImportModal = async () => {
@@ -161,16 +175,8 @@ export default function CareerSheetTab({
     }
   };
 
-  const handleImportAssignment = async (assign: ProjectAssignmentItem) => {
+  const executeImportAssignment = async (assign: ProjectAssignmentItem) => {
     if (!currentUser) return;
-    if (isDirty) {
-      const ok = confirm(
-        "未保存の編集内容があります。現在の変更を先に保存してから参画案件を取り込みますか？\n（キャンセルすると取り込みを中止します）"
-      );
-      if (!ok) return;
-      const saved = await handleSave();
-      if (!saved) return;
-    }
     setImportingAssignmentId(assign.id);
     setError(null);
     try {
@@ -184,6 +190,15 @@ export default function CareerSheetTab({
     } finally {
       setImportingAssignmentId(null);
     }
+  };
+
+  const handleImportAssignment = async (assign: ProjectAssignmentItem) => {
+    if (!currentUser) return;
+    if (isDirty) {
+      setPendingConfirm({ type: "import", assign });
+      return;
+    }
+    await executeImportAssignment(assign);
   };
 
   const handleSave = async (): Promise<boolean> => {
@@ -269,20 +284,8 @@ export default function CareerSheetTab({
     }
   };
 
-  const handleExport = async (format: "xlsx" | "pdf") => {
+  const executeExport = async (format: "xlsx" | "pdf") => {
     if (!currentUser || !sheet) return;
-    setError(null);
-
-    // 未保存変更がある場合は保存してから出力するか確認
-    if (isDirty && sheet.can_edit) {
-      const shouldSaveFirst = confirm(
-        "未保存の変更があります。\n「OK」を押すと変更を保存してから出力します。「キャンセル」で出力を中止します。"
-      );
-      if (!shouldSaveFirst) return;
-      const ok = await handleSave();
-      if (!ok) return;
-    }
-
     setExportingFormat(format);
     try {
       await exportCareerSheetApi(targetUserId, format, masked, currentUser.id);
@@ -292,6 +295,35 @@ export default function CareerSheetTab({
       setError(msg);
     } finally {
       setExportingFormat(null);
+    }
+  };
+
+  const handleExport = async (format: "xlsx" | "pdf") => {
+    if (!currentUser || !sheet) return;
+    setError(null);
+
+    // 未保存変更がある場合は保存してから出力するか確認
+    if (isDirty && sheet.can_edit) {
+      setPendingConfirm({ type: "export", format });
+      return;
+    }
+
+    await executeExport(format);
+  };
+
+  const handleConfirmPendingAction = async () => {
+    if (!pendingConfirm) return;
+    const action = pendingConfirm;
+    const saved = await handleSave();
+    if (!saved) {
+      setPendingConfirm(null);
+      return;
+    }
+    setPendingConfirm(null);
+    if (action.type === "import") {
+      await executeImportAssignment(action.assign);
+    } else {
+      await executeExport(action.format);
     }
   };
 
@@ -642,6 +674,27 @@ export default function CareerSheetTab({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        onClose={() => {
+          if (!isSaving) setPendingConfirm(null);
+        }}
+        onConfirm={handleConfirmPendingAction}
+        variant="primary"
+        loading={isSaving}
+        title={
+          pendingConfirm?.type === "import"
+            ? "変更を保存して取り込みますか？"
+            : "変更を保存して出力しますか？"
+        }
+        description={
+          pendingConfirm?.type === "import"
+            ? "未保存の編集内容があります。現在の変更を先に保存してから参画案件を取り込みます（キャンセルすると取り込みを中止します）。"
+            : "未保存の変更があります。変更を保存してから出力を実行します（キャンセルすると出力を中止します）。"
+        }
+        confirmLabel={pendingConfirm?.type === "import" ? "保存して取り込む" : "保存して出力する"}
+      />
     </div>
   );
 }

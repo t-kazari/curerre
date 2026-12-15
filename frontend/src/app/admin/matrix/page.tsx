@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useCurrentUser } from "@/context/UserContext";
+import { RoleGuard } from "@/components/shared/RoleGuard";
+import { RoleBadge } from "@/components/ui/RoleBadge";
+import { ROLE_GROUPS, isManagerOrAdmin } from "@/lib/auth/rbac";
 import {
   fetchSkillMatrix,
   fetchDepartmentHeatmap,
   downloadSkillMatrixCsv,
   SkillMatrixResponse,
-  SkillMatrixRow,
   DepartmentHeatmapResponse,
 } from "@/lib/api";
 import {
@@ -16,18 +18,7 @@ import {
   BarChart3,
   Download,
   Search,
-  Filter,
   RefreshCw,
-  ShieldAlert,
-  Sparkles,
-  User,
-  Layers,
-  Building,
-  Target,
-  ArrowUpDown,
-  CheckCircle2,
-  AlertCircle,
-  TrendingUp,
   Info,
   Check,
 } from "lucide-react";
@@ -36,7 +27,7 @@ export default function SkillMatrixPage() {
   const { currentUser } = useCurrentUser();
 
   // 権限チェック: admin または manager
-  const isAuthorized = currentUser?.role === "admin" || currentUser?.role === "manager";
+  const isAuthorized = isManagerOrAdmin(currentUser);
 
   // タブ状態
   const [activeTab, setActiveTab] = useState<"matrix" | "heatmap">("matrix");
@@ -53,7 +44,7 @@ export default function SkillMatrixPage() {
   const [showGapMode, setShowGapMode] = useState(false);
 
   // データロード
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     if (!currentUser || !isAuthorized) {
       setLoading(false);
       return;
@@ -70,18 +61,23 @@ export default function SkillMatrixPage() {
       ]);
       setMatrixData(mat);
       setHeatmapData(heat);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Failed to fetch matrix data:", err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentUser, isAuthorized, selectedDepartment, selectedJobTypeId]);
 
   useEffect(() => {
-    if (currentUser) {
-      loadData();
-    }
-  }, [currentUser, selectedDepartment, selectedJobTypeId]);
+    if (!currentUser) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadData();
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser, loadData]);
 
   // 検索クエリによる行フィルタリング
   const filteredRows = useMemo(() => {
@@ -114,27 +110,6 @@ export default function SkillMatrixPage() {
       setExportingCsv(false);
     }
   };
-
-  // 403 権限ガード
-  if (!loading && !isAuthorized) {
-    return (
-      <div className="max-w-4xl mx-auto py-16 px-4 text-center">
-        <div className="w-16 h-16 bg-rose-50 text-rose-600 rounded-full flex items-center justify-center mx-auto mb-4 border border-rose-200">
-          <ShieldAlert className="w-8 h-8" />
-        </div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 mb-2">アクセス権限がありません</h1>
-        <p className="text-slate-600 mb-6 max-w-md mx-auto text-sm leading-relaxed">
-          全社スキルマトリクスおよびケイパビリティ・ヒートマップは、管理者（admin）または管理職（manager）のみが閲覧可能です。
-        </p>
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white font-medium rounded-lg text-sm hover:bg-indigo-700 transition"
-        >
-          マイダッシュボードへ戻る
-        </Link>
-      </div>
-    );
-  }
 
   // レベルカラー算出
   const getLevelColorClass = (level: number) => {
@@ -179,7 +154,12 @@ export default function SkillMatrixPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+    <RoleGuard
+      allow={ROLE_GROUPS.MANAGERS}
+      title="アクセス権限がありません"
+      description="全社スキルマトリクスおよびケイパビリティ・ヒートマップは、管理者（admin）または管理職（manager）のみが閲覧可能です。"
+    >
+      <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
       {/* ページヘッダー */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
@@ -464,9 +444,11 @@ export default function SkillMatrixPage() {
                             {row.target_job_type_name || "未設定"}
                           </span>
                           <div className="flex items-center gap-1.5 mt-0.5">
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700 font-mono">
-                              {row.role}
-                            </span>
+                            <RoleBadge
+                              role={row.role}
+                              short
+                              className="text-[10px] px-1.5 py-0"
+                            />
                             {row.is_mentor && (
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-200 dark:border-emerald-800/60">
                                 メンター
@@ -639,6 +621,7 @@ export default function SkillMatrixPage() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </RoleGuard>
   );
 }

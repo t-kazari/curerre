@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { CourseBrief, Skill, SkillCategory, UserSkillSummary } from "@/lib/api";
 import {
@@ -42,39 +42,24 @@ export default function SkillChecklist({
   title = "スキル詳細チェックリスト",
   subtitle = "各項目をチェックすると、配点に応じて合計スコアとスキルレベル (1〜5) が即時計算・反映されます。",
 }: SkillChecklistProps) {
-  const [expandedSkills, setExpandedSkills] = useState<Record<number, boolean>>(() => {
-    const initial: Record<number, boolean> = {};
-    defaultExpandedSkillIds.forEach((id) => {
-      initial[id] = true;
-    });
-    return initial;
-  });
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<number, boolean>>({});
   const [showAllInCompact, setShowAllInCompact] = useState(false);
   const [levelUpSkillId, setLevelUpSkillId] = useState<number | null>(null);
   const [levelUpMessage, setLevelUpMessage] = useState<string | null>(null);
 
   const highlightedSet = useMemo(() => new Set(highlightedSkillIds), [highlightedSkillIds]);
+  const defaultExpandedSet = useMemo(
+    () => new Set(defaultExpandedSkillIds),
+    [defaultExpandedSkillIds]
+  );
 
-  // defaultExpandedSkillIds が後から決まった場合（例：オンボーディングStep1で職種を選んだ直後）に反映
-  const defaultExpandedKey = defaultExpandedSkillIds.join(",");
-  useEffect(() => {
-    if (defaultExpandedSkillIds.length === 0) return;
-    setExpandedSkills((prev) => {
-      const next = { ...prev };
-      defaultExpandedSkillIds.forEach((id) => {
-        if (next[id] === undefined) {
-          next[id] = true;
-        }
-      });
-      return next;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultExpandedKey]);
+  const isSkillExpanded = (skillId: number) =>
+    expandedOverrides[skillId] ?? defaultExpandedSet.has(skillId);
 
   const toggleAccordion = (skillId: number) => {
-    setExpandedSkills((prev) => ({
+    setExpandedOverrides((prev) => ({
       ...prev,
-      [skillId]: !prev[skillId],
+      [skillId]: !(prev[skillId] ?? defaultExpandedSet.has(skillId)),
     }));
   };
 
@@ -93,7 +78,7 @@ export default function SkillChecklist({
 
   const renderSkillCard = (skill: Skill) => {
     const userSkill = userSkills.find((s) => s.skill_id === skill.id);
-    const isExpanded = !!expandedSkills[skill.id];
+    const isExpanded = isSkillExpanded(skill.id);
     const isHighlighted = highlightedSet.has(skill.id);
     const currentLevel = userSkill?.level || 1;
     const totalPoint = userSkill?.total_point ?? 0;

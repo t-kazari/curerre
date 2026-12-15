@@ -2,7 +2,7 @@
 
 import React, { useEffect } from "react";
 import confetti from "canvas-confetti";
-import { Award, CheckCircle, ArrowRight, Sparkles, X, Check } from "lucide-react";
+import { Award, ArrowRight, Sparkles, X, Check } from "lucide-react";
 import { Badge, SkillLevelChangeReport } from "@/lib/api";
 
 interface BadgeEarnedModalProps {
@@ -147,7 +147,7 @@ export default function BadgeEarnedModal({
                         <span>Lv.{su.new_level} UP!</span>
                       </span>
                     ) : (
-                      <span className="bg-slate-100 text-slate-700 font-medium px-2 py-0.5 rounded text-[11px]">
+                      <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium px-2 py-0.5 rounded text-[11px]">
                         Lv.{su.new_level}
                       </span>
                     )}

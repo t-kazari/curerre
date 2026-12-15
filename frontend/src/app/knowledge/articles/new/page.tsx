@@ -1,13 +1,11 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
 import { createArticle, fetchSkillCategories, SkillCategory } from "@/lib/api";
 import ArticleForm from "@/components/knowledge/ArticleForm";
 
 export default function NewArticlePage() {
-  const router = useRouter();
   const { currentUser } = useCurrentUser();
   const [categories, setCategories] = useState<SkillCategory[]>([]);
   const [loading, setLoading] = useState(true);

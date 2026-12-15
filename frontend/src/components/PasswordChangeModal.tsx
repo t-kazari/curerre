@@ -11,6 +11,11 @@ interface PasswordChangeModalProps {
 }
 
 export default function PasswordChangeModal({ isOpen, onClose }: PasswordChangeModalProps) {
+  if (!isOpen) return null;
+  return <PasswordChangeForm onClose={onClose} />;
+}
+
+function PasswordChangeForm({ onClose }: { onClose: () => void }) {
   const { currentUser } = useCurrentUser();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -19,33 +24,17 @@ export default function PasswordChangeModal({ isOpen, onClose }: PasswordChangeM
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // モーダルが閉じた際にフォーム入力・エラー・成功状態を確実にリセットする
   useEffect(() => {
-    if (!isOpen) {
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setError(null);
-      setSuccessMessage(null);
-      return;
-    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [onClose]);
 
   const resetAndClose = () => {
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setError(null);
-    setSuccessMessage(null);
     onClose();
   };
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

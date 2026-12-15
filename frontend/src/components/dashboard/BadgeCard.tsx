@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Award, ArrowRight, ExternalLink } from "lucide-react";
+import { Award, ArrowRight } from "lucide-react";
 import { UserBadge } from "@/lib/api";
 
 interface BadgeCardProps {

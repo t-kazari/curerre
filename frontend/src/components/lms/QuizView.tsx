@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { CourseQuiz, submitCourseQuiz, QuizSubmissionResponse, fetchCourseQuiz } from "@/lib/api";
 import { HelpCircle, CheckCircle2, XCircle, Award, RotateCcw, ArrowRight, Sparkles } from "lucide-react";
+import { useToast } from "@/context/ToastContext";
 
 interface QuizViewProps {
   courseId: number;
@@ -14,11 +15,11 @@ interface QuizViewProps {
 
 export default function QuizView({
   courseId,
-  courseTitle,
   userId,
   onQuizPassed,
   onBackToLessons,
 }: QuizViewProps) {
+  const { showToast } = useToast();
   const [quiz, setQuiz] = useState<CourseQuiz | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
@@ -54,7 +55,10 @@ export default function QuizView({
     if (!quiz) return;
     const answeredCount = Object.keys(selectedAnswers).length;
     if (answeredCount < quiz.questions.length) {
-      alert(`すべての設問に回答してください（現在: ${answeredCount} / ${quiz.questions.length}）`);
+      showToast(
+        `すべての設問に回答してください（現在: ${answeredCount} / ${quiz.questions.length}）`,
+        "error"
+      );
       return;
     }
 
@@ -73,7 +77,7 @@ export default function QuizView({
       }
     } catch (e) {
       console.error(e);
-      alert("クイズの採点送信に失敗しました");
+      showToast("クイズの採点送信に失敗しました", "error");
     } finally {
       setIsSubmitting(false);
     }

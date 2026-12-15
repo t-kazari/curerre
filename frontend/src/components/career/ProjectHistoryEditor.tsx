@@ -18,6 +18,7 @@ import {
   AlertTriangle,
   X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 interface ProjectHistoryEditorProps {
   projects: CareerProjectItem[];
@@ -34,6 +35,7 @@ export default function ProjectHistoryEditor({
   onChange,
 }: ProjectHistoryEditorProps) {
   const [customPhaseInputs, setCustomPhaseInputs] = useState<Record<number, string>>({});
+  const [deleteTargetIndex, setDeleteTargetIndex] = useState<number | null>(null);
 
   const reindex = (list: CareerProjectItem[]): CareerProjectItem[] =>
     list.map((p, idx) => ({ ...p, sort_order: idx }));
@@ -81,9 +83,14 @@ export default function ProjectHistoryEditor({
   };
 
   const handleRemove = (index: number) => {
-    if (!confirm(`No.${index + 1} の業務経歴を削除しますか？`)) return;
+    setDeleteTargetIndex(index);
+  };
+
+  const confirmRemove = () => {
+    if (deleteTargetIndex === null) return;
     setCustomPhaseInputs({});
-    onChange(reindex(projects.filter((_, i) => i !== index)));
+    onChange(reindex(projects.filter((_, i) => i !== deleteTargetIndex)));
+    setDeleteTargetIndex(null);
   };
 
   const updateProject = (index: number, patch: Partial<CareerProjectItem>) => {
@@ -483,6 +490,20 @@ export default function ProjectHistoryEditor({
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={deleteTargetIndex !== null}
+        onClose={() => setDeleteTargetIndex(null)}
+        onConfirm={confirmRemove}
+        title="業務経歴を削除しますか？"
+        description={
+          deleteTargetIndex !== null
+            ? `No.${deleteTargetIndex + 1} の業務経歴を削除します。この操作は保存前であれば画面更新で戻せますが、現在の編集リストからは除外されます。`
+            : undefined
+        }
+        confirmLabel="削除する"
+        variant="danger"
+      />
     </div>
   );
 }

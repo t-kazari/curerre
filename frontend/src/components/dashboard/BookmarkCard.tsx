@@ -11,10 +11,12 @@ export default function BookmarkCard() {
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const userId = currentUser?.id;
+
   useEffect(() => {
-    if (!currentUser) return;
+    if (!userId) return;
     let isMounted = true;
-    fetchBookmarks(currentUser.id)
+    fetchBookmarks(userId)
       .then((data) => {
         if (isMounted) {
           setBookmarks(data.bookmarks.slice(0, 4));
@@ -28,7 +30,7 @@ export default function BookmarkCard() {
     return () => {
       isMounted = false;
     };
-  }, [currentUser?.id]);
+  }, [userId]);
 
   return (
     <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5 sm:p-6">

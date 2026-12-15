@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { fetchUsers, fetchMeApi, loginApi, SupervisorSimple, AuthUser } from "@/lib/api";
+import { fetchUsers, fetchMeApi, loginApi, SupervisorSimple, AuthUser, subscribeUnauthorized } from "@/lib/api";
 
 interface UserContextType {
   currentUser: AuthUser | null;
@@ -51,39 +51,49 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // セッション復元処理（未ログイン時はユーザー一覧取得などの保護APIを呼び出さない）
-  const initSession = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const storedToken = typeof window !== "undefined" ? localStorage.getItem("currere_token") : null;
+  useEffect(() => {
+    let active = true;
 
-      if (storedToken) {
-        setToken(storedToken);
-        try {
-          const me: AuthUser = await fetchMeApi();
-          setCurrentUser(me);
-          await loadUsers();
-        } catch (err) {
-          console.warn("Stored token is invalid or expired:", err);
-          if (typeof window !== "undefined") {
-            localStorage.removeItem("currere_token");
-          }
-          setToken(null);
-          setCurrentUser(null);
-          setAllUsers([]);
+    async function restoreSession() {
+      const storedToken =
+        typeof window !== "undefined" ? localStorage.getItem("currere_token") : null;
+
+      if (!storedToken) {
+        if (active) {
+          setIsLoading(false);
         }
-      } else {
+        return;
+      }
+
+      if (active) {
+        setToken(storedToken);
+      }
+      try {
+        const me: AuthUser = await fetchMeApi();
+        if (!active) return;
+        setCurrentUser(me);
+        await loadUsers();
+      } catch (err) {
+        console.warn("Stored token is invalid or expired:", err);
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("currere_token");
+        }
+        if (!active) return;
         setToken(null);
         setCurrentUser(null);
         setAllUsers([]);
+      } finally {
+        if (active) {
+          setIsLoading(false);
+        }
       }
-    } finally {
-      setIsLoading(false);
     }
-  }, [loadUsers]);
 
-  useEffect(() => {
-    initSession();
-  }, [initSession]);
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, [loadUsers]);
 
   // ログイン関数（初回オンボーディング判定のため AuthUser を返却）
   const login = async (email: string, password: string): Promise<AuthUser> => {
@@ -100,14 +110,21 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ログアウト関数
-  const logout = () => {
+  const logout = useCallback(() => {
     if (typeof window !== "undefined") {
       localStorage.removeItem("currere_token");
     }
     setToken(null);
     setCurrentUser(null);
     setAllUsers([]);
-  };
+  }, []);
+
+  // API クライアント側で 401 Unauthorized（セッション失効）を検知したら自動ログアウト
+  useEffect(() => {
+    return subscribeUnauthorized(() => {
+      logout();
+    });
+  }, [logout]);
 
   return (
     <UserContext.Provider

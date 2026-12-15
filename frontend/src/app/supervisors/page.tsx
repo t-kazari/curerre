@@ -2,16 +2,22 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useCurrentUser } from "@/context/UserContext";
+import { RoleGuard } from "@/components/shared/RoleGuard";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
-  fetchUsers,
-  fetchUserProfile,
+  ROLE_GROUPS,
+  isManagerOrAdmin,
+  hasAnyRole,
+  getRoleMeta,
+} from "@/lib/auth/rbac";
+import { getErrorMessage } from "@/lib/errors";
+import {
   fetchAllSupervisorRelations,
   assignSupervisor,
   unassignSupervisor,
-  SupervisorSimple,
   UserPublicProfile,
 } from "@/lib/api";
-import { Users, UserPlus, Trash2, ShieldAlert, CheckCircle2, ArrowRight } from "lucide-react";
+import { Users, UserPlus, Trash2, CheckCircle2 } from "lucide-react";
 
 export default function SupervisorManagementPage() {
   const { currentUser, allUsers } = useCurrentUser();
@@ -22,9 +28,19 @@ export default function SupervisorManagementPage() {
   const [selectedSubordinateId, setSelectedSubordinateId] = useState<number | "">("");
   const [selectedSupervisorId, setSelectedSupervisorId] = useState<number | "">("");
   const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [unassignTarget, setUnassignTarget] = useState<{
+    subordinateId: number;
+    supervisorId: number;
+  } | null>(null);
+  const [unassigning, setUnassigning] = useState(false);
+
+  const hasAccess = isManagerOrAdmin(currentUser);
 
   const loadAllProfiles = useCallback(async () => {
-    if (!currentUser) return;
+    if (!currentUser || !hasAccess) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       // 1リクエストで全リレーションを一括取得（N+1解消）
@@ -35,10 +51,16 @@ export default function SupervisorManagementPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser]);
+  }, [currentUser, hasAccess]);
 
   useEffect(() => {
-    loadAllProfiles();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadAllProfiles();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadAllProfiles]);
 
   const handleAssign = async (e: React.FormEvent) => {
@@ -61,42 +83,43 @@ export default function SupervisorManagementPage() {
       setSelectedSupervisorId("");
       await loadAllProfiles();
       setTimeout(() => setMessage(null), 3000);
-    } catch (e: any) {
-      setMessage({ text: "設定に失敗しました: " + e.message, isError: true });
+    } catch (e: unknown) {
+      setMessage({ text: "設定に失敗しました: " + getErrorMessage(e), isError: true });
     }
   };
 
-  const handleUnassign = async (subordinateId: number, supervisorId: number) => {
+  const handleUnassign = (subordinateId: number, supervisorId: number) => {
     if (!currentUser) return;
-    if (!confirm("この上司・部下の割り当てを解除しますか？")) return;
+    setUnassignTarget({ subordinateId, supervisorId });
+  };
 
+  const confirmUnassign = async () => {
+    if (!currentUser || !unassignTarget) return;
+    setUnassigning(true);
     try {
-      await unassignSupervisor(subordinateId, supervisorId, currentUser.id);
+      await unassignSupervisor(
+        unassignTarget.subordinateId,
+        unassignTarget.supervisorId,
+        currentUser.id
+      );
       setMessage({ text: "上司の割り当てを解除しました" });
+      setUnassignTarget(null);
       await loadAllProfiles();
       setTimeout(() => setMessage(null), 3000);
-    } catch (e: any) {
-      setMessage({ text: "解除に失敗しました: " + e.message, isError: true });
+    } catch (e: unknown) {
+      setMessage({ text: "解除に失敗しました: " + getErrorMessage(e), isError: true });
+    } finally {
+      setUnassigning(false);
     }
   };
 
-  // 権限チェック
-  const hasAccess = currentUser?.role === "admin" || currentUser?.role === "manager";
-
-  if (!hasAccess) {
-    return (
-      <div className="bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-rose-900/70 rounded-xl p-8 text-center max-w-lg mx-auto mt-12">
-        <ShieldAlert className="w-12 h-12 text-red-500 dark:text-rose-400 mx-auto mb-3" />
-        <h2 className="text-lg font-bold text-red-900 dark:text-rose-200 mb-1">アクセス権限がありません</h2>
-        <p className="text-sm text-red-700 dark:text-rose-300">
-          上司・部下（組織リレーション）の設定は、システム管理者または管理職ロールのアカウントのみ操作可能です。画面上部のデモ用切り替えバーから「山田 課長（管理職）」または「高橋 管理者（管理者）」を選択してお試しください。
-        </p>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-8">
+    <RoleGuard
+      allow={ROLE_GROUPS.MANAGERS}
+      title="アクセス権限がありません"
+      description="上司・部下（組織リレーション）の設定は、システム管理者または管理職ロールのアカウントのみ操作可能です。"
+    >
+      <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <Users className="w-7 h-7 text-indigo-600 dark:text-indigo-400" />
@@ -156,7 +179,7 @@ export default function SupervisorManagementPage() {
               <option value="">-- 上司を選択 --</option>
               {allUsers.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.name} ({u.role === "manager" ? "管理職" : u.department || "一般"})
+                  {u.name} ({hasAnyRole(u.role, ROLE_GROUPS.MANAGERS) ? getRoleMeta(u.role).label : u.department || "一般"})
                 </option>
               ))}
             </select>
@@ -223,6 +246,17 @@ export default function SupervisorManagementPage() {
           </div>
         )}
       </div>
-    </div>
+      <ConfirmDialog
+        open={unassignTarget !== null}
+        onClose={() => setUnassignTarget(null)}
+        onConfirm={confirmUnassign}
+        title="上司・部下の割り当て解除"
+        description="この上司・部下の割り当てを解除しますか？"
+        confirmLabel="解除する"
+        variant="danger"
+        loading={unassigning}
+      />
+      </div>
+    </RoleGuard>
   );
 }

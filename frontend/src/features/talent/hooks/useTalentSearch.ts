@@ -1,0 +1,210 @@
+"use client";
+
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCurrentUser } from "@/context/UserContext";
+import { useToast } from "@/context/ToastContext";
+import { canManageProjects } from "@/lib/auth/rbac";
+import { getErrorMessage } from "@/lib/errors";
+import {
+  searchTalent,
+  fetchSkillCategories,
+  fetchCertifications,
+  sendMentorGratitude,
+  UserPublicProfile,
+  SkillCategory,
+  Certification,
+} from "@/lib/api";
+import { useDebounce } from "@/hooks/useDebounce";
+
+export function useTalentSearch() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { currentUser } = useCurrentUser();
+  const { showToast } = useToast();
+
+  const [talents, setTalents] = useState<UserPublicProfile[]>([]);
+  const [categories, setCategories] = useState<SkillCategory[]>([]);
+  const [certifications, setCertifications] = useState<Certification[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // 検索条件
+  const [keyword, setKeyword] = useState(searchParams.get("q") || "");
+  const [selectedSkillId, setSelectedSkillId] = useState<number | "">(
+    searchParams.get("skill") ? Number(searchParams.get("skill")) : ""
+  );
+  const [selectedMinLevel, setSelectedMinLevel] = useState<number | "">(
+    searchParams.get("min") ? Number(searchParams.get("min")) : ""
+  );
+  const [selectedCertId, setSelectedCertId] = useState<number | "">(
+    searchParams.get("cert") ? Number(searchParams.get("cert")) : ""
+  );
+  const [isMentorOnly, setIsMentorOnly] = useState(
+    searchParams.get("mentor") === "true"
+  );
+  const [selectedDepartment, setSelectedDepartment] = useState(
+    searchParams.get("dept") || ""
+  );
+  const [selectedAvailability, setSelectedAvailability] = useState(
+    searchParams.get("avail") || ""
+  );
+
+  const isManagerRole = canManageProjects(currentUser);
+
+  // デバウンス適用（300ms）
+  const debouncedKeyword = useDebounce(keyword, 300);
+
+  // 詳細モーダル表示中のユーザー
+  const [activeUser, setActiveUser] = useState<UserPublicProfile | null>(null);
+
+  // ピアボーナス（感謝バッジ）モーダル
+  const [isGratitudeModalOpen, setIsGratitudeModalOpen] = useState(false);
+  const [selectedBadgeType, setSelectedBadgeType] = useState("helpful");
+  const [gratitudeMessage, setGratitudeMessage] = useState("");
+  const [gratitudeSuccess, setGratitudeSuccess] = useState(false);
+  const [isSendingGratitude, setIsSendingGratitude] = useState(false);
+
+  const loadFilterMasters = useCallback(async () => {
+    try {
+      const [cats, certs] = await Promise.all([
+        fetchSkillCategories(),
+        fetchCertifications(),
+      ]);
+      setCategories(cats);
+      setCertifications(certs);
+    } catch (e) {
+      console.error("Failed to load filter masters:", e);
+    }
+  }, []);
+
+  const handleSearch = useCallback(async () => {
+    if (!currentUser) return;
+    setIsLoading(true);
+    try {
+      const data = await searchTalent(currentUser.id, {
+        keyword: debouncedKeyword || undefined,
+        skill_id: selectedSkillId ? Number(selectedSkillId) : undefined,
+        min_level: selectedMinLevel ? Number(selectedMinLevel) : undefined,
+        certification_id: selectedCertId ? Number(selectedCertId) : undefined,
+        is_mentor_only: isMentorOnly || undefined,
+        department: selectedDepartment || undefined,
+        availability:
+          isManagerRole && selectedAvailability
+            ? selectedAvailability
+            : undefined,
+      });
+      setTalents(data);
+
+      // URLクエリの同期
+      const params = new URLSearchParams();
+      if (debouncedKeyword) params.set("q", debouncedKeyword);
+      if (selectedSkillId) params.set("skill", selectedSkillId.toString());
+      if (selectedMinLevel) params.set("min", selectedMinLevel.toString());
+      if (selectedCertId) params.set("cert", selectedCertId.toString());
+      if (isMentorOnly) params.set("mentor", "true");
+      if (selectedDepartment) params.set("dept", selectedDepartment);
+      if (isManagerRole && selectedAvailability)
+        params.set("avail", selectedAvailability);
+      router.replace(`/talent?${params.toString()}`, { scroll: false });
+    } catch (e) {
+      console.error("Search failed:", e);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [
+    currentUser,
+    isManagerRole,
+    debouncedKeyword,
+    selectedSkillId,
+    selectedMinLevel,
+    selectedCertId,
+    isMentorOnly,
+    selectedDepartment,
+    selectedAvailability,
+    router,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadFilterMasters();
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadFilterMasters]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void handleSearch();
+    });
+    return () => {
+      active = false;
+    };
+  }, [handleSearch]);
+
+  const handleSendGratitude = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || !activeUser || !gratitudeMessage.trim()) return;
+    setIsSendingGratitude(true);
+    try {
+      await sendMentorGratitude(
+        currentUser.id,
+        activeUser.id,
+        selectedBadgeType,
+        gratitudeMessage.trim()
+      );
+      setGratitudeSuccess(true);
+      setTimeout(() => {
+        setGratitudeSuccess(false);
+        setIsGratitudeModalOpen(false);
+        setGratitudeMessage("");
+      }, 2000);
+    } catch (e: unknown) {
+      showToast(`送信に失敗しました: ${getErrorMessage(e)}`, "error");
+    } finally {
+      setIsSendingGratitude(false);
+    }
+  };
+
+  const allSkills = useMemo(
+    () => categories.flatMap((c) => c.skills),
+    [categories]
+  );
+
+  return {
+    currentUser,
+    talents,
+    categories,
+    certifications,
+    allSkills,
+    isLoading,
+    isManagerRole,
+    keyword,
+    setKeyword,
+    selectedSkillId,
+    setSelectedSkillId,
+    selectedMinLevel,
+    setSelectedMinLevel,
+    selectedCertId,
+    setSelectedCertId,
+    isMentorOnly,
+    setIsMentorOnly,
+    selectedDepartment,
+    setSelectedDepartment,
+    selectedAvailability,
+    setSelectedAvailability,
+    activeUser,
+    setActiveUser,
+    isGratitudeModalOpen,
+    setIsGratitudeModalOpen,
+    selectedBadgeType,
+    setSelectedBadgeType,
+    gratitudeMessage,
+    setGratitudeMessage,
+    gratitudeSuccess,
+    isSendingGratitude,
+    handleSendGratitude,
+  };
+}
