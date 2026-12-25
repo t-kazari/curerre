@@ -260,6 +260,17 @@ def mcp_tool_upsert_quiz_for_course_draft(
     return mcp_service.mcp_upsert_quiz_for_course_draft(db, user=user, token=token, course_id=course_id, data=data)
 
 
+@router.put("/api/mcp/tools/lessons/{lesson_id}/quiz/draft")
+def mcp_tool_upsert_lesson_quiz_draft(
+    lesson_id: int,
+    data: schemas.McpLessonQuizDraftUpsert,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return mcp_service.mcp_upsert_lesson_quiz_draft(db, user=user, token=token, lesson_id=lesson_id, data=data)
+
+
 @router.get("/api/mcp/tools/my-drafts")
 def mcp_tool_list_my_drafts(
     pat_ctx=Depends(auth.get_mcp_pat_context),

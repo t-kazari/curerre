@@ -5,18 +5,18 @@ metadata:
 description: >-
   キャリア＆ナレッジハブ -Currere- のリモート MCP サーバ（currere-mcp）を使って、
   社内ナレッジ（技術記事・コードスニペット・学習コース）の検索・要約や、新規・更新の
-  下書き登録（記事・スニペット・コース/単元/修了クイズ）を安全に行うためのスキル。
+  下書き登録（記事・スニペット・コース/単元/確認テスト/修了クイズ）を安全に行うためのスキル。
   ユーザーが「Currereに記事を投稿・下書き保存したい」「スニペットを登録したい」
   「学習コース案を作りたい」「社内ナレッジを検索して」と依頼したときに必ず使用する。
 ---
 
 # Currere MCP 活用ガイド（ナレッジ検索 ＆ 下書き作成）
 
-このスキルは、リモート MCP サーバ `currere-mcp` の全 15 ツールを使い、安全かつ統一された品質でナレッジの検索と下書き作成を行うための標準手順を定めます。
+このスキルは、リモート MCP サーバ `currere-mcp` の全 16 ツールを使い、安全かつ統一された品質でナレッジの検索と下書き作成を行うための標準手順を定めます。
 
 詳細リファレンス：
 - 記事・クイズ・サニタイズのテンプレート: [templates.md](./references/templates.md)
-- 全 15 MCP ツールの引数・戻り値仕様: [tools-reference.md](./references/tools-reference.md)
+- 全 16 MCP ツールの引数・戻り値仕様: [tools-reference.md](./references/tools-reference.md)
 
 ---
 
@@ -54,14 +54,15 @@ description: >-
 3. 新規なら `create_snippet_draft(title, filename, language, code_content, description, skill_id)`、自分の非公開スニペット修正なら `update_snippet_draft(snippet_id, ...)` を実行する。
 4. 戻り値の `id`・`review_path`（`/admin/reviews`）と「非公開スニペットとして保存済み」である旨を報告する。
 
-### D. 学習コース案（コース＋単元＋修了クイズ）を一括下書き作成する
-> **前提権限**: コース作成系ツール（`create_course_draft`, `add_lesson_to_course_draft`, `upsert_quiz_for_course_draft`）は `creator` / `manager` / `admin` / メンター（`is_mentor=True`）のみ利用可能です。`403` が返った場合は、記事・スニペットの下書き作成に切り替えるか権限付与を案内してください。
+### D. 学習コース案（コース＋単元＋単元確認テスト＋修了クイズ）を一括下書き作成する
+> **前提権限**: コース作成系ツール（`create_course_draft`, `add_lesson_to_course_draft`, `upsert_lesson_quiz_draft`, `upsert_quiz_for_course_draft`）は `creator` / `manager` / `admin` / メンター（`is_mentor=True`）のみ利用可能です。`403` が返った場合は、記事・スニペットの下書き作成に切り替えるか権限付与を案内してください。
 
 1. `search_courses` で公開トラック一覧（`tracks`）と既存コースを確認し、`list_skills` で `skill_id` を特定する。
 2. `create_course_draft(title, description, skill_id, difficulty_level, estimated_minutes, track_id)` を呼び、下書きコース `course_id` を作成する（`difficulty_level` は `beginner` / `intermediate` / `advanced`）。
 3. カリキュラムに沿って `add_lesson_to_course_draft(course_id, title, content_body, content_type, media_url, sort_order)` を単元数ぶん順番に呼ぶ（`sort_order` は `1, 2, 3...` を推奨）。
-4. 理解度チェック用に `upsert_quiz_for_course_draft(course_id, title, questions, passing_percentage)` を呼ぶ（各設問は選択肢 2 つ以上・正解 `is_correct: true` を 1 つ以上・`explanation` 解説文付きを推奨。[クイズ構造例](./references/templates.md) 参照）。
-5. 最後に `get_course_detail(course_id)` で単元順序と設問数を検算し、`course_id`・`review_path`（`/admin/courses/{id}/edit` および `/admin/reviews`）を報告する。
+4. 単元ごとの確認テスト（任意）が必要な場合は `upsert_lesson_quiz_draft(lesson_id, title, questions, passing_percentage, is_required)` を呼ぶ。`is_required=True`（既定）で合格必須、`is_required=False` で任意（セルフチェック）を設定できる。
+5. コース末尾の理解度チェック（任意）が必要な場合は `upsert_quiz_for_course_draft(course_id, title, questions, passing_percentage)` を呼ぶ。各設問は `question_type`（`"single"` 単一選択 / `"multiple"` 複数選択、既定 `"single"`）、選択肢 2 つ以上、正解（単一＝ちょうど 1 件・複数＝1 件以上）、`explanation` 解説文付きを推奨（[クイズ構造例](./references/templates.md) 参照）。
+6. 最後に `get_course_detail(course_id)` で単元順序・単元確認テスト・設問数を検算し、`course_id`・`review_path`（`/admin/courses/{id}/edit` および `/admin/reviews`）を報告する。
 
 ---
 

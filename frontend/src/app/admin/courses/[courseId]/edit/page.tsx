@@ -27,6 +27,8 @@ function CourseEditorContent({ courseId }: { courseId: number }) {
     );
   }
 
+  const lessonsTabDirty = vm.hasUnsavedLessonContent || vm.hasUnsavedLessonQuiz;
+
   return (
     <div className="min-h-screen bg-slate-50/50 dark:bg-[#0b0f17] pb-16">
       <CourseEditorHeader
@@ -36,14 +38,14 @@ function CourseEditorContent({ courseId }: { courseId: number }) {
       />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-6 space-y-6">
-        <div className="flex items-center gap-2 border-b border-slate-200">
+        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
           <button
             type="button"
             onClick={() => vm.setActiveTab("settings")}
-            className={`pb-3 px-4 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer ${
+            className={`pb-3 px-4 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer shrink-0 ${
               vm.activeTab === "settings"
-                ? "border-indigo-600 text-indigo-600"
-                : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
             <Sliders className="w-4 h-4" />
@@ -52,34 +54,46 @@ function CourseEditorContent({ courseId }: { courseId: number }) {
           <button
             type="button"
             onClick={() => vm.setActiveTab("lessons")}
-            className={`pb-3 px-4 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer ${
+            className={`pb-3 px-4 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer shrink-0 ${
               vm.activeTab === "lessons"
-                ? "border-indigo-600 text-indigo-600"
-                : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
             <FileText className="w-4 h-4" />
             <span>2. カリキュラム単元 ({vm.course.lessons.length})</span>
+            {lessonsTabDirty && (
+              <span
+                title="未保存の変更あり"
+                className="w-2 h-2 rounded-full bg-amber-500"
+              />
+            )}
           </button>
           <button
             type="button"
             onClick={() => vm.setActiveTab("quiz")}
-            className={`pb-3 px-4 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer ${
+            className={`pb-3 px-4 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer shrink-0 ${
               vm.activeTab === "quiz"
-                ? "border-indigo-600 text-indigo-600"
-                : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
             <HelpCircle className="w-4 h-4" />
-            <span>3. 修了クイズ ({vm.quizQuestions.length}問)</span>
+            <span>3. 修了クイズ ({vm.courseQuizDraft.questions.length}問)</span>
+            {vm.hasUnsavedCourseQuiz && (
+              <span
+                title="未保存の変更あり"
+                className="w-2 h-2 rounded-full bg-amber-500"
+              />
+            )}
           </button>
           <button
             type="button"
             onClick={() => vm.setActiveTab("publish")}
-            className={`pb-3 px-4 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer ${
+            className={`pb-3 px-4 text-xs font-bold transition flex items-center gap-2 border-b-2 cursor-pointer shrink-0 ${
               vm.activeTab === "publish"
-                ? "border-indigo-600 text-indigo-600"
-                : "border-transparent text-slate-500 hover:text-slate-800"
+                ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
             <Eye className="w-4 h-4" />
@@ -130,13 +144,21 @@ function CourseEditorContent({ courseId }: { courseId: number }) {
             saving={vm.saving}
             selectedLessonIndex={vm.selectedLessonIndex}
             editingLesson={vm.editingLesson}
-            onSelectLesson={(idx, lesson) => {
-              vm.setSelectedLessonIndex(idx);
-              vm.setEditingLesson({ ...lesson });
-            }}
+            lessonSubTab={vm.lessonSubTab}
+            hasUnsavedLessonContent={vm.hasUnsavedLessonContent}
+            hasUnsavedLessonQuiz={vm.hasUnsavedLessonQuiz}
+            lessonQuizDraft={vm.lessonQuizDraft}
+            hasSavedLessonQuiz={vm.hasSavedLessonQuiz}
+            lessonQuizLoading={vm.lessonQuizLoading}
+            deletingLessonQuiz={vm.deletingLessonQuiz}
+            onChangeLessonSubTab={vm.handleChangeLessonSubTab}
+            onSelectLesson={vm.handleSelectLesson}
             onChangeEditingLesson={vm.setEditingLesson}
+            onChangeLessonQuizDraft={vm.setLessonQuizDraft}
             onAddLesson={vm.handleAddLesson}
             onSaveLesson={vm.handleSaveLesson}
+            onSaveLessonQuiz={vm.handleSaveLessonQuiz}
+            onDeleteLessonQuiz={vm.handleDeleteLessonQuiz}
             onDeleteLesson={vm.handleDeleteLesson}
             onMoveLesson={vm.handleMoveLesson}
           />
@@ -144,20 +166,23 @@ function CourseEditorContent({ courseId }: { courseId: number }) {
 
         {vm.activeTab === "quiz" && (
           <QuizTab
+            course={vm.course}
             saving={vm.saving}
-            quizPassingPct={vm.quizPassingPct}
-            setQuizPassingPct={vm.setQuizPassingPct}
-            quizQuestions={vm.quizQuestions}
-            setQuizQuestions={vm.setQuizQuestions}
-            onAddQuestion={vm.handleAddQuizQuestion}
-            onSaveQuiz={vm.handleSaveQuiz}
+            deleting={vm.deletingQuiz}
+            quizState={vm.courseQuizDraft}
+            hasSavedCourseQuiz={vm.hasSavedCourseQuiz}
+            hasUnsavedChanges={vm.hasUnsavedCourseQuiz}
+            onChangeQuizState={vm.setCourseQuizDraft}
+            onSaveQuiz={vm.handleSaveCourseQuiz}
+            onDeleteQuiz={vm.handleDeleteCourseQuiz}
+            onJumpToLessonQuiz={vm.handleJumpToLessonQuiz}
           />
         )}
 
         {vm.activeTab === "publish" && (
           <PublishTab
             course={vm.course}
-            quizCount={vm.quizQuestions.length}
+            quizCount={vm.courseQuizDraft.questions.length}
             hasBadge={vm.hasBadge}
             badgeName={vm.badgeName}
             badgeTier={vm.badgeTier}
@@ -176,6 +201,17 @@ function CourseEditorContent({ courseId }: { courseId: number }) {
         confirmLabel="削除する"
         variant="danger"
         loading={vm.saving}
+      />
+
+      <ConfirmDialog
+        open={vm.pendingLessonNav !== null}
+        onClose={vm.cancelPendingLessonNavigation}
+        onConfirm={vm.confirmPendingLessonNavigation}
+        title="未保存の変更があります"
+        description="現在の単元に未保存の変更（教材本文または確認テスト）があります。変更を破棄して移動しますか？"
+        confirmLabel="破棄して移動"
+        cancelLabel="編集に戻る"
+        variant="danger"
       />
     </div>
   );

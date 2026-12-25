@@ -81,6 +81,7 @@ class User(Base):
     lesson_progresses = relationship("UserLessonProgress", back_populates="user", cascade="all, delete-orphan")
     course_progresses = relationship("UserCourseProgress", back_populates="user", cascade="all, delete-orphan")
     quiz_attempts = relationship("UserQuizAttempt", back_populates="user", cascade="all, delete-orphan")
+    lesson_quiz_attempts = relationship("UserLessonQuizAttempt", back_populates="user", cascade="all, delete-orphan")
     earned_badges = relationship("UserBadge", back_populates="user", cascade="all, delete-orphan")
 
     # ナレッジプラットフォームリレーション

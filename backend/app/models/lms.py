@@ -13,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     desc,
     func,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -91,6 +92,7 @@ class Lesson(Base):
     course = relationship("Course", back_populates="lessons")
     linked_skill_item = relationship("SkillItem", foreign_keys=[linked_skill_item_id])
     user_progresses = relationship("UserLessonProgress", back_populates="lesson", cascade="all, delete-orphan")
+    quiz = relationship("LessonQuiz", back_populates="lesson", uselist=False, cascade="all, delete-orphan")
 
 
 class CourseQuiz(Base):
@@ -112,6 +114,7 @@ class QuizQuestion(Base):
     id = Column(Integer, primary_key=True, index=True)
     quiz_id = Column(Integer, ForeignKey("course_quiz.id", ondelete="CASCADE"), nullable=False)
     question_text = Column(Text, nullable=False)
+    question_type = Column(String(20), nullable=False, default="single", server_default="single")
     explanation = Column(Text, nullable=True)
     sort_order = Column(Integer, default=0)
 
@@ -129,6 +132,60 @@ class QuizChoice(Base):
     sort_order = Column(Integer, default=0)
 
     question = relationship("QuizQuestion", back_populates="choices")
+
+
+class LessonQuiz(Base):
+    __tablename__ = "lesson_quiz"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lesson_id = Column(Integer, ForeignKey("lesson.id", ondelete="CASCADE"), nullable=False, unique=True)
+    title = Column(String(150), nullable=False)
+    passing_percentage = Column(Integer, nullable=False, default=80)
+    is_required = Column(Boolean, nullable=False, default=True, server_default=true())
+
+    lesson = relationship("Lesson", back_populates="quiz")
+    questions = relationship("LessonQuizQuestion", back_populates="quiz", cascade="all, delete-orphan", order_by="LessonQuizQuestion.sort_order")
+    attempts = relationship("UserLessonQuizAttempt", back_populates="quiz", cascade="all, delete-orphan")
+
+
+class LessonQuizQuestion(Base):
+    __tablename__ = "lesson_quiz_question"
+
+    id = Column(Integer, primary_key=True, index=True)
+    quiz_id = Column(Integer, ForeignKey("lesson_quiz.id", ondelete="CASCADE"), nullable=False)
+    question_text = Column(Text, nullable=False)
+    question_type = Column(String(20), nullable=False, default="single", server_default="single")
+    explanation = Column(Text, nullable=True)
+    sort_order = Column(Integer, default=0)
+
+    quiz = relationship("LessonQuiz", back_populates="questions")
+    choices = relationship("LessonQuizChoice", back_populates="question", cascade="all, delete-orphan", order_by="LessonQuizChoice.sort_order")
+
+
+class LessonQuizChoice(Base):
+    __tablename__ = "lesson_quiz_choice"
+
+    id = Column(Integer, primary_key=True, index=True)
+    question_id = Column(Integer, ForeignKey("lesson_quiz_question.id", ondelete="CASCADE"), nullable=False)
+    choice_text = Column(Text, nullable=False)
+    is_correct = Column(Boolean, default=False)
+    sort_order = Column(Integer, default=0)
+
+    question = relationship("LessonQuizQuestion", back_populates="choices")
+
+
+class UserLessonQuizAttempt(Base):
+    __tablename__ = "user_lesson_quiz_attempt"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False, index=True)
+    quiz_id = Column(Integer, ForeignKey("lesson_quiz.id", ondelete="CASCADE"), nullable=False, index=True)
+    score_percentage = Column(Integer, nullable=False)
+    is_passed = Column(Boolean, default=False)
+    attempted_at = Column(DateTime, default=utc_now, nullable=False)
+
+    user = relationship("User", back_populates="lesson_quiz_attempts")
+    quiz = relationship("LessonQuiz", back_populates="attempts")
 
 
 class UserLessonProgress(Base):

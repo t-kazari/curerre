@@ -1,5 +1,5 @@
 import { request } from "./client";
-import type { LearningTrack, LessonDetail } from "./lms";
+import type { LearningTrack, LessonDetail, QuizQuestionType } from "./lms";
 import type { Badge } from "./types/common";
 
 export interface CourseAdminSummary {
@@ -36,6 +36,7 @@ export interface QuizChoiceAdmin {
 export interface QuizQuestionAdmin {
   id?: number | null;
   question_text: string;
+  question_type?: QuizQuestionType;
   explanation?: string | null;
   sort_order: number;
   choices: QuizChoiceAdmin[];
@@ -44,6 +45,13 @@ export interface QuizQuestionAdmin {
 export interface QuizAdminUpsertInput {
   title: string;
   passing_percentage: number;
+  questions: QuizQuestionAdmin[];
+}
+
+export interface LessonQuizAdminUpsertInput {
+  title: string;
+  passing_percentage: number;
+  is_required: boolean;
   questions: QuizQuestionAdmin[];
 }
 
@@ -247,6 +255,34 @@ export async function upsertCmsQuiz(
   return request<QuizAdminUpsertInput>(`/api/cms/courses/${courseId}/quiz?viewer_id=${viewerId}`, {
     method: "PUT",
     body: JSON.stringify(data),
+  });
+}
+
+export async function deleteCmsQuiz(courseId: number): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/cms/courses/${courseId}/quiz`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchCmsLessonQuiz(
+  lessonId: number
+): Promise<LessonQuizAdminUpsertInput | null> {
+  return request<LessonQuizAdminUpsertInput | null>(`/api/cms/lessons/${lessonId}/quiz`);
+}
+
+export async function upsertCmsLessonQuiz(
+  lessonId: number,
+  data: LessonQuizAdminUpsertInput
+): Promise<LessonQuizAdminUpsertInput> {
+  return request<LessonQuizAdminUpsertInput>(`/api/cms/lessons/${lessonId}/quiz`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteCmsLessonQuiz(lessonId: number): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/cms/lessons/${lessonId}/quiz`, {
+    method: "DELETE",
   });
 }
 

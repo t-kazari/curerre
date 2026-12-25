@@ -8,7 +8,7 @@ from app.seeds.career import seed_career_sheet_data
 from app.seeds.events import seed_study_groups_and_events
 from app.seeds.growth import seed_growth_data
 from app.seeds.knowledge import seed_knowledge_data
-from app.seeds.lms import seed_lms_data
+from app.seeds.lms import seed_lesson_quiz_samples, seed_lms_data
 from app.seeds.masters import seed_master_data
 from app.seeds.notifications import seed_notification_data
 from app.seeds.projects import seed_projects
@@ -121,6 +121,7 @@ def seed_database():
 
         print("Basic database already seeded. Checking LMS data, Knowledge data, Notifications, Events, and Career Sheets...")
         seed_lms_data(db)
+        seed_lesson_quiz_samples(db)
         seed_knowledge_data(db)
         seed_notification_data(db)
         seed_study_groups_and_events(db)
@@ -515,6 +516,7 @@ def seed_database():
 
     # LMS学習データ・ナレッジ・通知・イベント・業務経歴書サンプルの初期投入
     seed_lms_data(db)
+    seed_lesson_quiz_samples(db)
     seed_knowledge_data(db)
     seed_notification_data(db)
     seed_study_groups_and_events(db)

@@ -6,6 +6,10 @@ from app import models, schemas
 from app.services.shared.audit import record_audit_log
 from app.services.shared.notifications import create_notification
 from app.services.shared.permissions import check_cms_permission
+from app.services.shared.quiz import (
+    build_lesson_quiz_summary_map,
+    validate_quiz_payload,
+)
 
 
 
@@ -84,7 +88,9 @@ def get_cms_course_detail(db: Session, course_id: int, user: models.User) -> sch
             joinedload(models.Course.linked_skill_item),
             joinedload(models.Course.badge),
             joinedload(models.Course.track_associations).joinedload(models.LearningTrackCourse.track),
-            selectinload(models.Course.lessons),
+            selectinload(models.Course.lessons)
+            .joinedload(models.Lesson.quiz)
+            .selectinload(models.LessonQuiz.questions),
             joinedload(models.Course.quiz).selectinload(models.CourseQuiz.questions).selectinload(models.QuizQuestion.choices),
         )
         .first()
@@ -96,21 +102,32 @@ def get_cms_course_detail(db: Session, course_id: int, user: models.User) -> sch
 
     track = course.track_associations[0].track if course.track_associations else None
 
-    # レッスン一覧
-    lessons_list = [
-        schemas.LessonDetailResponse(
-            id=l.id,
-            course_id=l.course_id,
-            title=l.title,
-            sort_order=l.sort_order,
-            content_type=l.content_type,
-            content_body=l.content_body,
-            media_url=l.media_url,
-            is_completed=False,
-            linked_skill_item_id=l.linked_skill_item_id,
+    # レッスン一覧（確認テストメタ情報含む）
+    quiz_summary_map = build_lesson_quiz_summary_map(db, course.lessons, user_id=None)
+    lessons_list = []
+    for l in sorted(course.lessons, key=lambda x: x.sort_order):
+        q_sum = quiz_summary_map.get(l.id, {})
+        lessons_list.append(
+            schemas.LessonDetailResponse(
+                id=l.id,
+                course_id=l.course_id,
+                title=l.title,
+                sort_order=l.sort_order,
+                content_type=l.content_type,
+                content_body=l.content_body,
+                media_url=l.media_url,
+                is_completed=False,
+                linked_skill_item_id=l.linked_skill_item_id,
+                has_quiz=q_sum.get("has_quiz", False),
+                quiz_is_required=q_sum.get("quiz_is_required", False),
+                quiz_passed=False,
+                quiz_best_score=None,
+                quiz_attempts_count=0,
+                quiz_question_count=q_sum.get("quiz_question_count", 0),
+                quiz_passing_percentage=q_sum.get("quiz_passing_percentage"),
+                quiz_title=q_sum.get("quiz_title"),
+            )
         )
-        for l in sorted(course.lessons, key=lambda x: x.sort_order)
-    ]
 
     # クイズ詳細
     quiz_data = None
@@ -130,6 +147,7 @@ def get_cms_course_detail(db: Session, course_id: int, user: models.User) -> sch
                 schemas.QuizQuestionAdmin(
                     id=q.id,
                     question_text=q.question_text,
+                    question_type=q.question_type or "single",
                     explanation=q.explanation,
                     sort_order=q.sort_order,
                     choices=choices,
@@ -451,6 +469,7 @@ def get_cms_quiz(db: Session, course_id: int, user: models.User) -> Optional[sch
             schemas.QuizQuestionAdmin(
                 id=q.id,
                 question_text=q.question_text,
+                question_type=q.question_type or "single",
                 explanation=q.explanation,
                 sort_order=q.sort_order,
                 choices=choices,
@@ -472,27 +491,31 @@ def upsert_cms_quiz(db: Session, course_id: int, user: models.User, data: schema
 
     check_cms_permission(user, course)
 
+    clean_title = validate_quiz_payload(data.title, data.passing_percentage, data.questions)
+
     quiz = db.query(models.CourseQuiz).filter(models.CourseQuiz.course_id == course_id).first()
     if not quiz:
         quiz = models.CourseQuiz(
             course_id=course_id,
-            title=data.title,
+            title=clean_title,
             passing_percentage=data.passing_percentage,
         )
         db.add(quiz)
         db.flush()
     else:
-        quiz.title = data.title
+        quiz.title = clean_title
         quiz.passing_percentage = data.passing_percentage
-        # 既存設問を安全にリセット（または子レコード更新）
-        db.query(models.QuizQuestion).filter(models.QuizQuestion.quiz_id == quiz.id).delete()
+        # SQLiteでPRAGMA foreign_keys未設定のためORMカスケードで確実に子を削除
+        for old_q in list(quiz.questions):
+            db.delete(old_q)
         db.flush()
 
     # 設問と選択肢の再構築
     for q_idx, q_in in enumerate(data.questions):
         question = models.QuizQuestion(
             quiz_id=quiz.id,
-            question_text=q_in.question_text,
+            question_text=q_in.question_text.strip(),
+            question_type=q_in.question_type,
             explanation=q_in.explanation,
             sort_order=q_idx + 1,
         )
@@ -502,7 +525,7 @@ def upsert_cms_quiz(db: Session, course_id: int, user: models.User, data: schema
         for c_idx, c_in in enumerate(q_in.choices):
             choice = models.QuizChoice(
                 question_id=question.id,
-                choice_text=c_in.choice_text,
+                choice_text=c_in.choice_text.strip(),
                 is_correct=c_in.is_correct,
                 sort_order=c_idx + 1,
             )
@@ -510,6 +533,148 @@ def upsert_cms_quiz(db: Session, course_id: int, user: models.User, data: schema
 
     db.commit()
     return get_cms_quiz(db, course_id, user)
+
+
+def delete_cms_quiz(db: Session, course_id: int, user: models.User) -> bool:
+    """コース修了テストを削除（既完了単元・修了済コースは巻き戻さない）"""
+    course = db.query(models.Course).filter(models.Course.id == course_id).first()
+    if not course:
+        raise HTTPException(status_code=404, detail="指定されたコースが見つかりません。")
+
+    check_cms_permission(user, course)
+
+    quiz = db.query(models.CourseQuiz).filter(models.CourseQuiz.course_id == course_id).first()
+    if quiz:
+        db.delete(quiz)
+        db.commit()
+    return True
+
+
+def _serialize_lesson_quiz_admin(quiz: models.LessonQuiz) -> schemas.LessonQuizAdminUpsert:
+    questions = []
+    for q in sorted(quiz.questions, key=lambda x: x.sort_order):
+        choices = [
+            schemas.QuizChoiceAdmin(
+                id=ch.id,
+                choice_text=ch.choice_text,
+                is_correct=ch.is_correct,
+                sort_order=ch.sort_order,
+            )
+            for ch in sorted(q.choices, key=lambda x: x.sort_order)
+        ]
+        questions.append(
+            schemas.QuizQuestionAdmin(
+                id=q.id,
+                question_text=q.question_text,
+                question_type=q.question_type or "single",
+                explanation=q.explanation,
+                sort_order=q.sort_order,
+                choices=choices,
+            )
+        )
+    return schemas.LessonQuizAdminUpsert(
+        title=quiz.title,
+        passing_percentage=quiz.passing_percentage,
+        is_required=bool(quiz.is_required),
+        questions=questions,
+    )
+
+
+def get_cms_lesson_quiz(db: Session, lesson_id: int, user: models.User) -> Optional[schemas.LessonQuizAdminUpsert]:
+    """管理・編集用の単元確認テスト（正解フラグ付き）を取得"""
+    lesson = db.query(models.Lesson).filter(models.Lesson.id == lesson_id).first()
+    if not lesson:
+        raise HTTPException(status_code=404, detail="指定された単元が見つかりません。")
+
+    course = db.query(models.Course).filter(models.Course.id == lesson.course_id).first()
+    check_cms_permission(user, course)
+
+    quiz = (
+        db.query(models.LessonQuiz)
+        .filter(models.LessonQuiz.lesson_id == lesson_id)
+        .options(
+            selectinload(models.LessonQuiz.questions).selectinload(models.LessonQuizQuestion.choices)
+        )
+        .first()
+    )
+    if not quiz:
+        return None
+    return _serialize_lesson_quiz_admin(quiz)
+
+
+def upsert_cms_lesson_quiz(
+    db: Session,
+    lesson_id: int,
+    user: models.User,
+    data: schemas.LessonQuizAdminUpsert,
+) -> schemas.LessonQuizAdminUpsert:
+    """単元確認テストを作成・更新（既存 lesson_quiz.id を維持し過去の受験履歴を保持）"""
+    lesson = db.query(models.Lesson).filter(models.Lesson.id == lesson_id).first()
+    if not lesson:
+        raise HTTPException(status_code=404, detail="指定された単元が見つかりません。")
+
+    course = db.query(models.Course).filter(models.Course.id == lesson.course_id).first()
+    check_cms_permission(user, course)
+
+    clean_title = validate_quiz_payload(data.title, data.passing_percentage, data.questions)
+
+    quiz = db.query(models.LessonQuiz).filter(models.LessonQuiz.lesson_id == lesson_id).first()
+    if not quiz:
+        quiz = models.LessonQuiz(
+            lesson_id=lesson_id,
+            title=clean_title,
+            passing_percentage=data.passing_percentage,
+            is_required=bool(data.is_required),
+        )
+        db.add(quiz)
+        db.flush()
+    else:
+        quiz.title = clean_title
+        quiz.passing_percentage = data.passing_percentage
+        quiz.is_required = bool(data.is_required)
+        # 親 lesson_quiz.id を維持して過去履歴を残しつつ、ORMカスケードで設問・選択肢を差し替え
+        for old_q in list(quiz.questions):
+            db.delete(old_q)
+        db.flush()
+
+    for q_idx, q_in in enumerate(data.questions):
+        question = models.LessonQuizQuestion(
+            quiz_id=quiz.id,
+            question_text=q_in.question_text.strip(),
+            question_type=q_in.question_type,
+            explanation=q_in.explanation,
+            sort_order=q_idx + 1,
+        )
+        db.add(question)
+        db.flush()
+
+        for c_idx, c_in in enumerate(q_in.choices):
+            choice = models.LessonQuizChoice(
+                question_id=question.id,
+                choice_text=c_in.choice_text.strip(),
+                is_correct=c_in.is_correct,
+                sort_order=c_idx + 1,
+            )
+            db.add(choice)
+
+    db.commit()
+    return get_cms_lesson_quiz(db, lesson_id, user)
+
+
+def delete_cms_lesson_quiz(db: Session, lesson_id: int, user: models.User) -> bool:
+    """単元確認テストを削除（既完了単元・修了済コースは巻き戻さない）"""
+    lesson = db.query(models.Lesson).filter(models.Lesson.id == lesson_id).first()
+    if not lesson:
+        raise HTTPException(status_code=404, detail="指定された単元が見つかりません。")
+
+    course = db.query(models.Course).filter(models.Course.id == lesson.course_id).first()
+    check_cms_permission(user, course)
+
+    quiz = db.query(models.LessonQuiz).filter(models.LessonQuiz.lesson_id == lesson_id).first()
+    if quiz:
+        db.delete(quiz)
+        db.commit()
+    return True
 
 
 def upsert_cms_badge(db: Session, course_id: int, user: models.User, data: schemas.BadgeAdminUpsert) -> models.Badge:
@@ -649,6 +814,29 @@ def unarchive_cms_course_with_audit(db: Session, course_id: int, viewer: models.
     return {"message": "コースのアーカイブを解除しました（下書きとして復元）", "is_archived": False, "is_published": False}
 
 
+def _build_cms_lesson_detail_response(db: Session, lesson: models.Lesson) -> schemas.LessonDetailResponse:
+    q_sum = build_lesson_quiz_summary_map(db, [lesson], user_id=None).get(lesson.id, {})
+    return schemas.LessonDetailResponse(
+        id=lesson.id,
+        course_id=lesson.course_id,
+        title=lesson.title,
+        sort_order=lesson.sort_order,
+        content_type=lesson.content_type,
+        content_body=lesson.content_body,
+        media_url=lesson.media_url,
+        is_completed=False,
+        linked_skill_item_id=lesson.linked_skill_item_id,
+        has_quiz=q_sum.get("has_quiz", False),
+        quiz_is_required=q_sum.get("quiz_is_required", False),
+        quiz_passed=False,
+        quiz_best_score=None,
+        quiz_attempts_count=0,
+        quiz_question_count=q_sum.get("quiz_question_count", 0),
+        quiz_passing_percentage=q_sum.get("quiz_passing_percentage"),
+        quiz_title=q_sum.get("quiz_title"),
+    )
+
+
 def create_cms_lesson_with_audit(
     db: Session, course_id: int, viewer: models.User, data: schemas.LessonCreate
 ) -> schemas.LessonDetailResponse:
@@ -661,7 +849,7 @@ def create_cms_lesson_with_audit(
         target_id=lesson.id,
         details=f"Created lesson '{lesson.title}' in course {course_id}",
     )
-    return schemas.LessonDetailResponse.model_validate(lesson)
+    return _build_cms_lesson_detail_response(db, lesson)
 
 
 def update_cms_lesson_with_audit(
@@ -676,7 +864,7 @@ def update_cms_lesson_with_audit(
         target_id=lesson.id,
         details=f"Updated lesson '{lesson.title}'",
     )
-    return schemas.LessonDetailResponse.model_validate(lesson)
+    return _build_cms_lesson_detail_response(db, lesson)
 
 
 def delete_cms_lesson_with_audit(db: Session, lesson_id: int, viewer: models.User) -> dict:
@@ -705,6 +893,47 @@ def upsert_cms_quiz_with_audit(
         details=f"Upserted quiz with {len(data.questions)} questions for course {course_id}",
     )
     return quiz
+
+
+def delete_cms_quiz_with_audit(db: Session, course_id: int, viewer: models.User) -> dict:
+    delete_cms_quiz(db, course_id, viewer)
+    record_audit_log(
+        db,
+        operator_id=viewer.id,
+        action="CMS_DELETE_QUIZ",
+        target_entity="course_quiz",
+        target_id=course_id,
+        details=f"Deleted course quiz for course {course_id}",
+    )
+    return {"message": "修了テストを削除しました"}
+
+
+def upsert_cms_lesson_quiz_with_audit(
+    db: Session, lesson_id: int, viewer: models.User, data: schemas.LessonQuizAdminUpsert
+) -> schemas.LessonQuizAdminUpsert:
+    quiz = upsert_cms_lesson_quiz(db, lesson_id, viewer, data)
+    record_audit_log(
+        db,
+        operator_id=viewer.id,
+        action="CMS_UPSERT_LESSON_QUIZ",
+        target_entity="lesson_quiz",
+        target_id=lesson_id,
+        details=f"Upserted lesson quiz with {len(data.questions)} questions (is_required={data.is_required}) for lesson {lesson_id}",
+    )
+    return quiz
+
+
+def delete_cms_lesson_quiz_with_audit(db: Session, lesson_id: int, viewer: models.User) -> dict:
+    delete_cms_lesson_quiz(db, lesson_id, viewer)
+    record_audit_log(
+        db,
+        operator_id=viewer.id,
+        action="CMS_DELETE_LESSON_QUIZ",
+        target_entity="lesson_quiz",
+        target_id=lesson_id,
+        details=f"Deleted lesson quiz for lesson {lesson_id}",
+    )
+    return {"message": "単元確認テストを削除しました"}
 
 
 def upsert_cms_badge_with_audit(

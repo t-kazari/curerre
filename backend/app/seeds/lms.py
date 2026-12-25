@@ -443,3 +443,115 @@ volumes:
     db.commit()
 
     print("Phase 2 LMS seeding completed successfully!")
+
+
+def seed_lesson_quiz_samples(db: Session):
+    """単元確認テスト（必須・任意／単一・複数選択）のサンプルを冪等投入する。
+    ※ test_lms_api.py が lessons[0] を手動完了テストするため、lessons[0] には必須テストを置かない。
+    """
+    if db.query(models.LessonQuiz).first():
+        return
+
+    course_ts = (
+        db.query(models.Course)
+        .filter(models.Course.title.like("%TypeScript%"))
+        .order_by(models.Course.id.asc())
+        .first()
+    )
+    if not course_ts:
+        return
+
+    lessons = (
+        db.query(models.Lesson)
+        .filter(models.Lesson.course_id == course_ts.id)
+        .order_by(models.Lesson.sort_order.asc(), models.Lesson.id.asc())
+        .all()
+    )
+    if len(lessons) < 3:
+        return
+
+    # lessons[1]: 必須確認テスト（単一選択1問 + 複数選択1問）
+    lesson_2 = lessons[1]
+    quiz_2 = models.LessonQuiz(
+        lesson_id=lesson_2.id,
+        title="Generics・Utility Types 確認テスト（必須）",
+        passing_percentage=80,
+        is_required=True,
+    )
+    db.add(quiz_2)
+    db.flush()
+
+    q2_1 = models.LessonQuizQuestion(
+        quiz_id=quiz_2.id,
+        question_text="型の全プロパティをオプショナル（?）に変換する Utility Type はどれですか？",
+        question_type="single",
+        explanation="Partial<T> は全プロパティを任意（オプショナル）にするため、部分更新APIの型定義などでよく使われます。",
+        sort_order=1,
+    )
+    db.add(q2_1)
+    db.flush()
+    db.add_all([
+        models.LessonQuizChoice(question_id=q2_1.id, choice_text="Partial<T>", is_correct=True, sort_order=1),
+        models.LessonQuizChoice(question_id=q2_1.id, choice_text="Readonly<T>", is_correct=False, sort_order=2),
+        models.LessonQuizChoice(question_id=q2_1.id, choice_text="Required<T>", is_correct=False, sort_order=3),
+    ])
+
+    q2_2 = models.LessonQuizQuestion(
+        quiz_id=quiz_2.id,
+        question_text="オブジェクト型からプロパティを抽出または除外するために使う Utility Type をすべて選んでください。",
+        question_type="multiple",
+        explanation="Pick<T, K> は指定キーの抽出、Omit<T, K> は指定キーの除外を行う代表的な Utility Type です。",
+        sort_order=2,
+    )
+    db.add(q2_2)
+    db.flush()
+    db.add_all([
+        models.LessonQuizChoice(question_id=q2_2.id, choice_text="Pick<T, K>", is_correct=True, sort_order=1),
+        models.LessonQuizChoice(question_id=q2_2.id, choice_text="Omit<T, K>", is_correct=True, sort_order=2),
+        models.LessonQuizChoice(question_id=q2_2.id, choice_text="Readonly<T>", is_correct=False, sort_order=3),
+        models.LessonQuizChoice(question_id=q2_2.id, choice_text="Awaited<T>", is_correct=False, sort_order=4),
+    ])
+
+    # lessons[2]: 任意確認テスト（単一選択1問 + 複数選択1問）
+    lesson_3 = lessons[2]
+    quiz_3 = models.LessonQuiz(
+        lesson_id=lesson_3.id,
+        title="Next.js App Router セルフチェック（任意）",
+        passing_percentage=50,
+        is_required=False,
+    )
+    db.add(quiz_3)
+    db.flush()
+
+    q3_1 = models.LessonQuizQuestion(
+        quiz_id=quiz_3.id,
+        question_text="Server Components から Client Components へ props を渡す際に必要な条件はどれですか？",
+        question_type="single",
+        explanation="Server/Client 境界を越える props はシリアライズ可能である必要があります（関数やクラスインスタンスは直接渡せません）。",
+        sort_order=1,
+    )
+    db.add(q3_1)
+    db.flush()
+    db.add_all([
+        models.LessonQuizChoice(question_id=q3_1.id, choice_text="シリアライズ可能なデータであること", is_correct=True, sort_order=1),
+        models.LessonQuizChoice(question_id=q3_1.id, choice_text="必ず any 型で宣言すること", is_correct=False, sort_order=2),
+        models.LessonQuizChoice(question_id=q3_1.id, choice_text="DOM要素そのものを渡すこと", is_correct=False, sort_order=3),
+    ])
+
+    q3_2 = models.LessonQuizQuestion(
+        quiz_id=quiz_3.id,
+        question_text="Next.js App Router で型安全に扱うべき対象として教材で触れられたものをすべて選んでください。",
+        question_type="multiple",
+        explanation="searchParams・params の型定義や、バックエンドAPIスキーマからの型自動生成が型安全運用のポイントです。",
+        sort_order=2,
+    )
+    db.add(q3_2)
+    db.flush()
+    db.add_all([
+        models.LessonQuizChoice(question_id=q3_2.id, choice_text="searchParams / params の型定義", is_correct=True, sort_order=1),
+        models.LessonQuizChoice(question_id=q3_2.id, choice_text="バックエンドAPIスキーマからの型生成", is_correct=True, sort_order=2),
+        models.LessonQuizChoice(question_id=q3_2.id, choice_text="CSSの背景色グラデーション名", is_correct=False, sort_order=3),
+    ])
+
+    db.commit()
+    print("Seeded sample lesson quizzes (required + optional, single + multiple choice).")

@@ -1,6 +1,8 @@
 import { request } from "./client";
 import type { Badge, UserBadge } from "./types/common";
 
+export type QuizQuestionType = "single" | "multiple";
+
 export interface QuizChoice {
   id: number;
   question_id: number;
@@ -12,6 +14,7 @@ export interface QuizQuestion {
   id: number;
   quiz_id: number;
   question_text: string;
+  question_type: QuizQuestionType;
   sort_order: number;
   choices: QuizChoice[];
 }
@@ -24,11 +27,29 @@ export interface CourseQuiz {
   questions: QuizQuestion[];
 }
 
+export interface LessonQuiz {
+  id: number;
+  lesson_id: number;
+  title: string;
+  passing_percentage: number;
+  is_required: boolean;
+  questions: QuizQuestion[];
+}
+
+export interface QuizSubmissionAnswer {
+  question_id: number;
+  choice_id?: number | null;
+  choice_ids?: number[] | null;
+}
+
 export interface QuizEvaluationItem {
   question_id: number;
   question_text: string;
+  question_type?: QuizQuestionType;
   user_choice_id: number;
   correct_choice_id: number;
+  user_choice_ids?: number[];
+  correct_choice_ids?: number[];
   is_correct: boolean;
   explanation?: string | null;
 }
@@ -54,6 +75,21 @@ export interface QuizSubmissionResponse {
   skill_updates: SkillLevelChangeReport[];
 }
 
+export interface LessonQuizSubmissionResponse {
+  quiz_id: number;
+  lesson_id: number;
+  course_id: number;
+  score_percentage: number;
+  passing_percentage: number;
+  is_passed: boolean;
+  is_required: boolean;
+  lesson_completed: boolean;
+  course_completed: boolean;
+  evaluations: QuizEvaluationItem[];
+  badge_earned?: Badge | null;
+  skill_updates: SkillLevelChangeReport[];
+}
+
 export interface LessonSummary {
   id: number;
   course_id: number;
@@ -61,6 +97,13 @@ export interface LessonSummary {
   sort_order: number;
   content_type: "markdown" | "video" | "slide" | string;
   is_completed: boolean;
+  has_quiz?: boolean;
+  quiz_is_required?: boolean;
+  quiz_passed?: boolean;
+  quiz_best_score?: number | null;
+  quiz_attempts_count?: number;
+  quiz_question_count?: number;
+  quiz_passing_percentage?: number | null;
 }
 
 export interface LessonDetail {
@@ -73,6 +116,14 @@ export interface LessonDetail {
   media_url?: string | null;
   is_completed: boolean;
   linked_skill_item_id?: number | null;
+  has_quiz?: boolean;
+  quiz_is_required?: boolean;
+  quiz_passed?: boolean;
+  quiz_best_score?: number | null;
+  quiz_attempts_count?: number;
+  quiz_question_count?: number;
+  quiz_passing_percentage?: number | null;
+  quiz_title?: string | null;
 }
 
 export interface LessonCompleteResponse {
@@ -140,16 +191,33 @@ export async function completeLesson(lessonId: number, viewerId: number): Promis
   });
 }
 
+export async function fetchLessonQuiz(lessonId: number): Promise<LessonQuiz> {
+  return request<LessonQuiz>(`/api/lessons/${lessonId}/quiz`);
+}
+
+export async function submitLessonQuiz(
+  lessonId: number,
+  answers: QuizSubmissionAnswer[]
+): Promise<LessonQuizSubmissionResponse> {
+  return request<LessonQuizSubmissionResponse>(`/api/lessons/${lessonId}/quiz/submit`, {
+    method: "POST",
+    body: JSON.stringify({ answers }),
+  });
+}
+
 export async function fetchCourseQuiz(courseId: number): Promise<CourseQuiz> {
   return request<CourseQuiz>(`/api/courses/${courseId}/quiz`);
 }
 
 export async function submitCourseQuiz(
   courseId: number,
-  answers: { question_id: number; choice_id: number }[],
-  viewerId: number
+  answers: QuizSubmissionAnswer[],
+  viewerId?: number
 ): Promise<QuizSubmissionResponse> {
-  return request<QuizSubmissionResponse>(`/api/courses/${courseId}/quiz/submit?viewer_id=${viewerId}`, {
+  const url = viewerId
+    ? `/api/courses/${courseId}/quiz/submit?viewer_id=${viewerId}`
+    : `/api/courses/${courseId}/quiz/submit`;
+  return request<QuizSubmissionResponse>(url, {
     method: "POST",
     body: JSON.stringify({ answers }),
   });

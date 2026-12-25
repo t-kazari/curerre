@@ -1,10 +1,15 @@
 from datetime import datetime
 from typing import Dict, List, Optional
+from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import models, schemas
 from app.core.time import utc_now
 from app.services.shared.badges import award_badge
+from app.services.shared.quiz import (
+    build_lesson_quiz_summary_map,
+    evaluate_quiz_submission,
+)
 from app.services.skills import apply_skill_linkage
 
 
@@ -24,11 +29,49 @@ def get_learning_tracks(
                 joinedload(models.Course.skill),
                 joinedload(models.Course.badge),
                 joinedload(models.Course.quiz),
-                selectinload(models.Course.lessons),
+                selectinload(models.Course.lessons)
+                .joinedload(models.Lesson.quiz)
+                .selectinload(models.LessonQuiz.questions),
             )
         )
         .all()
     )
+
+    # トラックに所属していない独立コース（単体・トピック別コース）の収集も先に取得し、一括集計する
+    assigned_course_ids = {
+        tc.course_id for tc in db.query(models.LearningTrackCourse.course_id).all()
+    }
+    unassigned_query = db.query(models.Course).filter(
+        models.Course.is_published == True,
+        models.Course.is_archived == False,
+    )
+    if skill_id is not None:
+        unassigned_query = unassigned_query.filter(models.Course.skill_id == skill_id)
+    if assigned_course_ids:
+        unassigned_query = unassigned_query.filter(models.Course.id.notin_(assigned_course_ids))
+
+    unassigned_courses = (
+        unassigned_query.options(
+            joinedload(models.Course.skill),
+            joinedload(models.Course.badge),
+            joinedload(models.Course.quiz),
+            selectinload(models.Course.lessons)
+            .joinedload(models.Lesson.quiz)
+            .selectinload(models.LessonQuiz.questions),
+        )
+        .order_by(models.Course.sort_order.asc(), models.Course.id.desc())
+        .all()
+    )
+
+    all_lessons_for_summary: List[models.Lesson] = []
+    for t in tracks:
+        for tc in t.track_courses:
+            if tc.course and tc.course.is_published and not tc.course.is_archived:
+                if skill_id is None or tc.course.skill_id == skill_id:
+                    all_lessons_for_summary.extend(tc.course.lessons)
+    for c in unassigned_courses:
+        all_lessons_for_summary.extend(c.lessons)
+    quiz_summary_map = build_lesson_quiz_summary_map(db, all_lessons_for_summary, user_id=user_id)
 
     # ユーザーの単元進捗セット
     user_completed_lessons = set()
@@ -66,6 +109,7 @@ def get_learning_tracks(
                 is_comp = l.id in user_completed_lessons
                 if is_comp:
                     comp_count += 1
+                q_sum = quiz_summary_map.get(l.id, {})
                 lesson_summaries.append(
                     schemas.LessonSummaryResponse(
                         id=l.id,
@@ -74,6 +118,13 @@ def get_learning_tracks(
                         sort_order=l.sort_order,
                         content_type=l.content_type,
                         is_completed=is_comp,
+                        has_quiz=q_sum.get("has_quiz", False),
+                        quiz_is_required=q_sum.get("quiz_is_required", False),
+                        quiz_passed=q_sum.get("quiz_passed", False),
+                        quiz_best_score=q_sum.get("quiz_best_score"),
+                        quiz_attempts_count=q_sum.get("quiz_attempts_count", 0),
+                        quiz_question_count=q_sum.get("quiz_question_count", 0),
+                        quiz_passing_percentage=q_sum.get("quiz_passing_percentage"),
                     )
                 )
 
@@ -130,30 +181,6 @@ def get_learning_tracks(
             )
         )
 
-    # トラックに所属していない独立コース（単体・トピック別コース）の収集
-    assigned_course_ids = {
-        tc.course_id for tc in db.query(models.LearningTrackCourse.course_id).all()
-    }
-    unassigned_query = db.query(models.Course).filter(
-        models.Course.is_published == True,
-        models.Course.is_archived == False,
-    )
-    if skill_id is not None:
-        unassigned_query = unassigned_query.filter(models.Course.skill_id == skill_id)
-    if assigned_course_ids:
-        unassigned_query = unassigned_query.filter(models.Course.id.notin_(assigned_course_ids))
-
-    unassigned_courses = (
-        unassigned_query.options(
-            joinedload(models.Course.skill),
-            joinedload(models.Course.badge),
-            joinedload(models.Course.quiz),
-            selectinload(models.Course.lessons),
-        )
-        .order_by(models.Course.sort_order.asc(), models.Course.id.desc())
-        .all()
-    )
-
     if unassigned_courses:
         unassigned_course_responses = []
         unassigned_completed_count = 0
@@ -164,6 +191,7 @@ def get_learning_tracks(
                 is_comp = l.id in user_completed_lessons
                 if is_comp:
                     comp_count += 1
+                q_sum = quiz_summary_map.get(l.id, {})
                 lesson_summaries.append(
                     schemas.LessonSummaryResponse(
                         id=l.id,
@@ -172,6 +200,13 @@ def get_learning_tracks(
                         sort_order=l.sort_order,
                         content_type=l.content_type,
                         is_completed=is_comp,
+                        has_quiz=q_sum.get("has_quiz", False),
+                        quiz_is_required=q_sum.get("quiz_is_required", False),
+                        quiz_passed=q_sum.get("quiz_passed", False),
+                        quiz_best_score=q_sum.get("quiz_best_score"),
+                        quiz_attempts_count=q_sum.get("quiz_attempts_count", 0),
+                        quiz_question_count=q_sum.get("quiz_question_count", 0),
+                        quiz_passing_percentage=q_sum.get("quiz_passing_percentage"),
                     )
                 )
             total_lessons = len(c.lessons)
@@ -236,12 +271,16 @@ def get_course_detail(db: Session, course_id: int, user_id: Optional[int] = None
             joinedload(models.Course.skill),
             joinedload(models.Course.badge),
             joinedload(models.Course.quiz),
-            selectinload(models.Course.lessons),
+            selectinload(models.Course.lessons)
+            .joinedload(models.Lesson.quiz)
+            .selectinload(models.LessonQuiz.questions),
         )
         .first()
     )
     if not c:
         return None
+
+    quiz_summary_map = build_lesson_quiz_summary_map(db, c.lessons, user_id=user_id)
 
     user_completed_lessons = set()
     user_status = "not_started"
@@ -267,6 +306,7 @@ def get_course_detail(db: Session, course_id: int, user_id: Optional[int] = None
         is_comp = l.id in user_completed_lessons
         if is_comp:
             comp_count += 1
+        q_sum = quiz_summary_map.get(l.id, {})
         lesson_summaries.append(
             schemas.LessonSummaryResponse(
                 id=l.id,
@@ -275,6 +315,13 @@ def get_course_detail(db: Session, course_id: int, user_id: Optional[int] = None
                 sort_order=l.sort_order,
                 content_type=l.content_type,
                 is_completed=is_comp,
+                has_quiz=q_sum.get("has_quiz", False),
+                quiz_is_required=q_sum.get("quiz_is_required", False),
+                quiz_passed=q_sum.get("quiz_passed", False),
+                quiz_best_score=q_sum.get("quiz_best_score"),
+                quiz_attempts_count=q_sum.get("quiz_attempts_count", 0),
+                quiz_question_count=q_sum.get("quiz_question_count", 0),
+                quiz_passing_percentage=q_sum.get("quiz_passing_percentage"),
             )
         )
 
@@ -307,7 +354,14 @@ def get_course_detail(db: Session, course_id: int, user_id: Optional[int] = None
 
 
 def get_lesson_detail(db: Session, lesson_id: int, user_id: Optional[int] = None) -> Optional[schemas.LessonDetailResponse]:
-    l = db.query(models.Lesson).filter(models.Lesson.id == lesson_id).first()
+    l = (
+        db.query(models.Lesson)
+        .filter(models.Lesson.id == lesson_id)
+        .options(
+            joinedload(models.Lesson.quiz).selectinload(models.LessonQuiz.questions)
+        )
+        .first()
+    )
     if not l:
         return None
 
@@ -321,6 +375,8 @@ def get_lesson_detail(db: Session, lesson_id: int, user_id: Optional[int] = None
         if p and p.is_completed:
             is_completed = True
 
+    q_sum = build_lesson_quiz_summary_map(db, [l], user_id=user_id).get(l.id, {})
+
     return schemas.LessonDetailResponse(
         id=l.id,
         course_id=l.course_id,
@@ -331,55 +387,65 @@ def get_lesson_detail(db: Session, lesson_id: int, user_id: Optional[int] = None
         media_url=l.media_url,
         is_completed=is_completed,
         linked_skill_item_id=l.linked_skill_item_id,
+        has_quiz=q_sum.get("has_quiz", False),
+        quiz_is_required=q_sum.get("quiz_is_required", False),
+        quiz_passed=q_sum.get("quiz_passed", False),
+        quiz_best_score=q_sum.get("quiz_best_score"),
+        quiz_attempts_count=q_sum.get("quiz_attempts_count", 0),
+        quiz_question_count=q_sum.get("quiz_question_count", 0),
+        quiz_passing_percentage=q_sum.get("quiz_passing_percentage"),
+        quiz_title=q_sum.get("quiz_title"),
     )
 
 
-def complete_lesson(db: Session, user_id: int, lesson_id: int) -> schemas.LessonCompleteResponse:
-    l = db.query(models.Lesson).filter(models.Lesson.id == lesson_id).first()
-    if not l:
-        raise ValueError("単元が見つかりません")
-
-    # 進捗保存
+def _mark_lesson_completed_and_check_course(
+    db: Session,
+    user_id: int,
+    lesson: models.Lesson,
+) -> tuple[bool, Optional[schemas.BadgeResponse], List[schemas.SkillLevelChangeReport]]:
+    """単元を完了状態にし、スキル連動および修了テストなしコースの自動修了・バッジ付与を行う共通処理。"""
     prog = (
         db.query(models.UserLessonProgress)
-        .filter(models.UserLessonProgress.user_id == user_id, models.UserLessonProgress.lesson_id == lesson_id)
+        .filter(models.UserLessonProgress.user_id == user_id, models.UserLessonProgress.lesson_id == lesson.id)
         .first()
     )
     if not prog:
         prog = models.UserLessonProgress(
             user_id=user_id,
-            lesson_id=lesson_id,
+            lesson_id=lesson.id,
             is_completed=True,
             completed_at=utc_now(),
         )
         db.add(prog)
-    else:
+    elif not prog.is_completed:
         prog.is_completed = True
         prog.completed_at = utc_now()
+    db.flush()
 
     # コース受講ステータスを in_progress に
     course_prog = (
         db.query(models.UserCourseProgress)
-        .filter(models.UserCourseProgress.user_id == user_id, models.UserCourseProgress.course_id == l.course_id)
+        .filter(models.UserCourseProgress.user_id == user_id, models.UserCourseProgress.course_id == lesson.course_id)
         .first()
     )
     if not course_prog:
         course_prog = models.UserCourseProgress(
             user_id=user_id,
-            course_id=l.course_id,
+            course_id=lesson.course_id,
             status="in_progress",
         )
         db.add(course_prog)
+        db.flush()
 
     # スキル自動連動（単元に紐づくスキル項目）
     skill_updates: List[schemas.SkillLevelChangeReport] = []
-    if l.linked_skill_item_id:
-        update_report = apply_skill_linkage(db, user_id, l.linked_skill_item_id)
+    if lesson.linked_skill_item_id:
+        update_report = apply_skill_linkage(db, user_id, lesson.linked_skill_item_id)
         if update_report:
             skill_updates.append(update_report)
 
     # コース内の全単元が完了しているか確認
-    all_lessons = db.query(models.Lesson).filter(models.Lesson.course_id == l.course_id).all()
+    all_lessons = db.query(models.Lesson).filter(models.Lesson.course_id == lesson.course_id).all()
     completed_lessons = (
         db.query(models.UserLessonProgress)
         .filter(
@@ -390,15 +456,16 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int) -> schemas.Lesson
         .count()
     )
 
-    course_completed = False
+    course_completed = course_prog.status == "completed"
     badge_earned = None
 
     # もしクイズが無いコースで、全単元完了した場合は即コース修了
-    course = db.query(models.Course).filter(models.Course.id == l.course_id).first()
+    course = db.query(models.Course).filter(models.Course.id == lesson.course_id).first()
     if course and not course.quiz and completed_lessons >= len(all_lessons):
         course_completed = True
-        course_prog.status = "completed"
-        course_prog.completed_at = utc_now()
+        if course_prog.status != "completed":
+            course_prog.status = "completed"
+            course_prog.completed_at = utc_now()
 
         # コース紐づけのスキル項目もあれば連動
         if course.linked_skill_item_id:
@@ -410,12 +477,171 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int) -> schemas.Lesson
         if course.badge:
             badge_earned = award_badge(db, user_id, course.badge.id)
 
+    return course_completed, badge_earned, skill_updates
+
+
+def complete_lesson(db: Session, user_id: int, lesson_id: int) -> schemas.LessonCompleteResponse:
+    l = (
+        db.query(models.Lesson)
+        .filter(models.Lesson.id == lesson_id)
+        .options(joinedload(models.Lesson.quiz))
+        .first()
+    )
+    if not l:
+        raise ValueError("単元が見つかりません")
+
+    # 必須確認テストが設定されており、単元が未完了かつ未合格なら 409 Conflict
+    prog = (
+        db.query(models.UserLessonProgress)
+        .filter(models.UserLessonProgress.user_id == user_id, models.UserLessonProgress.lesson_id == lesson_id)
+        .first()
+    )
+    already_completed = bool(prog and prog.is_completed)
+    if l.quiz and l.quiz.is_required and not already_completed:
+        has_passed = (
+            db.query(models.UserLessonQuizAttempt.id)
+            .filter(
+                models.UserLessonQuizAttempt.user_id == user_id,
+                models.UserLessonQuizAttempt.quiz_id == l.quiz.id,
+                models.UserLessonQuizAttempt.is_passed == True,
+            )
+            .first()
+            is not None
+        )
+        if not has_passed:
+            raise HTTPException(
+                status_code=409,
+                detail="この単元を完了するには、必須の確認テストに合格してください。",
+            )
+
+    course_completed, badge_earned, skill_updates = _mark_lesson_completed_and_check_course(
+        db, user_id, l
+    )
     db.commit()
 
     return schemas.LessonCompleteResponse(
         lesson_id=lesson_id,
         is_completed=True,
         course_completed=course_completed,
+        badge_earned=badge_earned,
+        skill_updates=skill_updates,
+    )
+
+
+def get_lesson_quiz(db: Session, lesson_id: int) -> Optional[schemas.LessonQuizResponse]:
+    q = (
+        db.query(models.LessonQuiz)
+        .filter(models.LessonQuiz.lesson_id == lesson_id)
+        .options(
+            selectinload(models.LessonQuiz.questions).selectinload(models.LessonQuizQuestion.choices)
+        )
+        .first()
+    )
+    if not q:
+        return None
+
+    question_responses = []
+    for q_item in q.questions:
+        choice_responses = [
+            schemas.QuizChoiceResponse(
+                id=c.id,
+                question_id=c.question_id,
+                choice_text=c.choice_text,
+                sort_order=c.sort_order,
+            )
+            for c in q_item.choices
+        ]
+        question_responses.append(
+            schemas.QuizQuestionResponse(
+                id=q_item.id,
+                quiz_id=q_item.quiz_id,
+                question_text=q_item.question_text,
+                question_type=q_item.question_type or "single",
+                sort_order=q_item.sort_order,
+                choices=choice_responses,
+            )
+        )
+
+    return schemas.LessonQuizResponse(
+        id=q.id,
+        lesson_id=q.lesson_id,
+        title=q.title,
+        passing_percentage=q.passing_percentage,
+        is_required=bool(q.is_required),
+        questions=question_responses,
+    )
+
+
+def submit_lesson_quiz(
+    db: Session,
+    user_id: int,
+    lesson_id: int,
+    submission: schemas.QuizSubmissionRequest,
+) -> schemas.LessonQuizSubmissionResponse:
+    lesson = (
+        db.query(models.Lesson)
+        .filter(models.Lesson.id == lesson_id)
+        .options(
+            joinedload(models.Lesson.quiz)
+            .selectinload(models.LessonQuiz.questions)
+            .selectinload(models.LessonQuizQuestion.choices)
+        )
+        .first()
+    )
+    if not lesson or not lesson.quiz:
+        raise ValueError("この単元には確認テストが存在しません")
+
+    quiz = lesson.quiz
+    score_pct, evaluations = evaluate_quiz_submission(quiz.questions, submission.answers)
+    is_passed = score_pct >= quiz.passing_percentage
+
+    # 受験ログ保存
+    attempt = models.UserLessonQuizAttempt(
+        user_id=user_id,
+        quiz_id=quiz.id,
+        score_percentage=score_pct,
+        is_passed=is_passed,
+        attempted_at=utc_now(),
+    )
+    db.add(attempt)
+    db.flush()
+
+    badge_earned = None
+    skill_updates: List[schemas.SkillLevelChangeReport] = []
+
+    if is_passed:
+        # 必須・任意に関わらず合格時は単元を自動完了
+        lesson_completed = True
+        course_completed, badge_earned, skill_updates = _mark_lesson_completed_and_check_course(
+            db, user_id, lesson
+        )
+    else:
+        prog = (
+            db.query(models.UserLessonProgress)
+            .filter(models.UserLessonProgress.user_id == user_id, models.UserLessonProgress.lesson_id == lesson.id)
+            .first()
+        )
+        lesson_completed = bool(prog and prog.is_completed)
+        course_prog = (
+            db.query(models.UserCourseProgress)
+            .filter(models.UserCourseProgress.user_id == user_id, models.UserCourseProgress.course_id == lesson.course_id)
+            .first()
+        )
+        course_completed = bool(course_prog and course_prog.status == "completed")
+
+    db.commit()
+
+    return schemas.LessonQuizSubmissionResponse(
+        quiz_id=quiz.id,
+        lesson_id=lesson.id,
+        course_id=lesson.course_id,
+        score_percentage=score_pct,
+        passing_percentage=quiz.passing_percentage,
+        is_passed=is_passed,
+        is_required=bool(quiz.is_required),
+        lesson_completed=lesson_completed,
+        course_completed=course_completed,
+        evaluations=evaluations,
         badge_earned=badge_earned,
         skill_updates=skill_updates,
     )
@@ -450,6 +676,7 @@ def get_course_quiz(db: Session, course_id: int) -> Optional[schemas.CourseQuizR
                 id=q_item.id,
                 quiz_id=q_item.quiz_id,
                 question_text=q_item.question_text,
+                question_type=q_item.question_type or "single",
                 sort_order=q_item.sort_order,
                 choices=choice_responses,
             )
@@ -483,34 +710,8 @@ def submit_quiz(
 
     course = db.query(models.Course).filter(models.Course.id == course_id).first()
 
-    # 解答マッピング
-    answers_dict = {a.question_id: a.choice_id for a in submission.answers}
-
-    correct_count = 0
-    total_questions = len(quiz.questions)
-    evaluations: List[schemas.QuizEvaluationItem] = []
-
-    for q in quiz.questions:
-        user_choice_id = answers_dict.get(q.id, -1)
-        correct_choice = next((c for c in q.choices if c.is_correct), None)
-        correct_choice_id = correct_choice.id if correct_choice else -1
-        is_correct = (user_choice_id == correct_choice_id)
-
-        if is_correct:
-            correct_count += 1
-
-        evaluations.append(
-            schemas.QuizEvaluationItem(
-                question_id=q.id,
-                question_text=q.question_text,
-                user_choice_id=user_choice_id,
-                correct_choice_id=correct_choice_id,
-                is_correct=is_correct,
-                explanation=q.explanation,
-            )
-        )
-
-    score_pct = int((correct_count / total_questions * 100)) if total_questions > 0 else 0
+    # 単一/複数選択共通の完全一致採点
+    score_pct, evaluations = evaluate_quiz_submission(quiz.questions, submission.answers)
     is_passed = score_pct >= quiz.passing_percentage
 
     # 受験ログ保存

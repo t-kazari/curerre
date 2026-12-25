@@ -48,14 +48,15 @@ MCP へ送信する前に、以下の情報が本文・コード・説明に含�
 
 ---
 
-## 4. 学習コース 修了クイズ JSON 構造例
+## 4. 学習コース 単元確認テスト・修了クイズ JSON 構造例
 
-`upsert_quiz_for_course_draft` の `questions` 引数は以下の形式で渡します。
+`upsert_lesson_quiz_draft` および `upsert_quiz_for_course_draft` の `questions` 引数は以下の形式で渡します（`question_type` は `"single"` 単一選択 / `"multiple"` 複数選択、省略時は `"single"`）。
 
 ```json
 [
   {
     "question_text": "Cloud Run でアイドル時の待機料金をゼロにする設定はどれですか？",
+    "question_type": "single",
     "explanation": "--min-instances 0 を指定すると、リクエストがない時間帯はコンテナが自動停止し待機課金が発生しません。",
     "sort_order": 1,
     "choices": [
@@ -63,10 +64,22 @@ MCP へ送信する前に、以下の情報が本文・コード・説明に含�
       { "choice_text": "--min-instances 1", "is_correct": false, "sort_order": 2 },
       { "choice_text": "--no-cpu-throttling", "is_correct": false, "sort_order": 3 }
     ]
+  },
+  {
+    "question_text": "Cloud Run のセキュリティ・機密管理のベストプラクティスをすべて選んでください。",
+    "question_type": "multiple",
+    "explanation": "機密値は Secret Manager で注入し、アップロード画像は公開アクセス防止の GCS バケットで保護します。",
+    "sort_order": 2,
+    "choices": [
+      { "choice_text": "DB接続文字列は Secret Manager で注入する", "is_correct": true, "sort_order": 1 },
+      { "choice_text": "画像は非公開 GCS バケットで保護する", "is_correct": true, "sort_order": 2 },
+      { "choice_text": "APIキーを Dockerfile に直書きする", "is_correct": false, "sort_order": 3 }
+    ]
   }
 ]
 ```
 
 **品質基準**:
-- 各設問に選択肢を **2〜4個** 用意し、正解（`"is_correct": true`）を少なくとも1つ設定する。
+- 各設問に選択肢を **2〜4個** 用意し、`"single"` は正解（`"is_correct": true`）を **ちょうど1件**、`"multiple"` は正解を **1件以上** 設定する。
+- 単元確認テストでは `is_required: true`（合格必須・既定）または `is_required: false`（任意・セルフチェック）を学習目的に合わせて指定する。
 - 正誤フィードバック時に受講生へ表示されるため、`explanation`（解説）を必ず分かりやすく記載する。

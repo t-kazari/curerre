@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM モデル群（全49テーブル・固定順ロード＆後方互換 re-export）"""
+"""SQLAlchemy ORM モデル群（全53テーブル・固定順ロード＆後方互換 re-export）"""
 
 from app.models.user import (
     User,
@@ -27,6 +27,10 @@ from app.models.lms import (
     CourseQuiz,
     QuizQuestion,
     QuizChoice,
+    LessonQuiz,
+    LessonQuizQuestion,
+    LessonQuizChoice,
+    UserLessonQuizAttempt,
     UserLessonProgress,
     UserCourseProgress,
     UserQuizAttempt,
@@ -95,6 +99,10 @@ __all__ = [
     "CourseQuiz",
     "QuizQuestion",
     "QuizChoice",
+    "LessonQuiz",
+    "LessonQuizQuestion",
+    "LessonQuizChoice",
+    "UserLessonQuizAttempt",
     "UserLessonProgress",
     "UserCourseProgress",
     "UserQuizAttempt",

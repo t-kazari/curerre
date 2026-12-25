@@ -167,6 +167,47 @@ def upsert_cms_quiz(
     return cms_service.upsert_cms_quiz_with_audit(db, course_id, current_user, data)
 
 
+@router.delete("/api/cms/courses/{course_id}/quiz")
+def delete_cms_quiz(
+    course_id: int,
+    current_user: models.User = Depends(auth.require_cms_editor),
+    db: Session = Depends(get_db),
+):
+    """コース修了テストを削除（既完了状態は巻き戻さない）"""
+    return cms_service.delete_cms_quiz_with_audit(db, course_id, current_user)
+
+
+@router.get("/api/cms/lessons/{lesson_id}/quiz", response_model=Optional[schemas.LessonQuizAdminUpsert])
+def get_cms_lesson_quiz(
+    lesson_id: int,
+    current_user: models.User = Depends(auth.require_cms_editor),
+    db: Session = Depends(get_db),
+):
+    """管理・編集用の単元確認テスト（正解フラグ付き）を取得"""
+    return cms_service.get_cms_lesson_quiz(db, lesson_id, current_user)
+
+
+@router.put("/api/cms/lessons/{lesson_id}/quiz", response_model=schemas.LessonQuizAdminUpsert)
+def upsert_cms_lesson_quiz(
+    lesson_id: int,
+    data: schemas.LessonQuizAdminUpsert,
+    current_user: models.User = Depends(auth.require_cms_editor),
+    db: Session = Depends(get_db),
+):
+    """単元確認テストを作成・更新（既存履歴を保持）"""
+    return cms_service.upsert_cms_lesson_quiz_with_audit(db, lesson_id, current_user, data)
+
+
+@router.delete("/api/cms/lessons/{lesson_id}/quiz")
+def delete_cms_lesson_quiz(
+    lesson_id: int,
+    current_user: models.User = Depends(auth.require_cms_editor),
+    db: Session = Depends(get_db),
+):
+    """単元確認テストを削除（既完了状態は巻き戻さない）"""
+    return cms_service.delete_cms_lesson_quiz_with_audit(db, lesson_id, current_user)
+
+
 @router.put("/api/cms/courses/{course_id}/badge", response_model=schemas.BadgeResponse)
 def upsert_cms_badge(
     course_id: int,

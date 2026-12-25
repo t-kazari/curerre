@@ -7,7 +7,7 @@
 1. [システムアーキテクチャ概要](#1-システムアーキテクチャ概要)
    - [1-4. モジュラーコード構成 ＆ 新機能追加規約](#1-4-モジュラーコード構成--新機能追加規約)
 2. [技術スタック詳細](#2-技術スタック詳細)
-3. [データベース物理設計（全49テーブル・マイグレーション）](#3-データベース物理設計全49テーブルマイグレーション)
+3. [データベース物理設計（全53テーブル・マイグレーション）](#3-データベース物理設計全53テーブルマイグレーション)
 4. [画面ルート（全25画面）＆ 主要APIエンドポイント仕様](#4-画面ルート全25画面--主要apiエンドポイント仕様)
 5. [セキュリティ・認証認可設計（RBAC・再帰上長・PAT・公開安全ガード）](#5-セキュリティ認証認可設計rbac再帰上長pat公開安全ガード)
 6. [開発環境構築 ＆ テスト実行ハンドブック（ローカル開発）](#6-開発環境構築--テスト実行ハンドブックローカル開発)
@@ -35,7 +35,7 @@ flowchart TB
 
         subgraph McpService ["Cloud Run: currere-mcp"]
             FastMcpApp["FastMCP 4.2.7 Server<br/>(Streamable HTTP / Port 8001)"]
-            PatGuard["PatAuthMiddleware +<br/>公開安全ガード (15 Tools Only)"]
+            PatGuard["PatAuthMiddleware +<br/>公開安全ガード (16 Tools Only)"]
         end
 
         subgraph BackendService ["Cloud Run: currere-backend"]
@@ -82,9 +82,9 @@ flowchart TB
 | :--- | :--- |
 | `main.py` | FastAPI アプリ生成、`require_jwt_for_api`、CORS、`register_routers(app)`、既存互換 re-export |
 | `core/` (7モジュール) | `config.py`（環境変数・CORS）, `database.py`, `security.py`（bcrypt/JWT/PAT）, `deps.py`（認証・RBAC DI）, `migrations.py`, `storage.py`, `time.py`（`utc_now`） |
-| `models/` (11ドメイン) | `user`, `master`, `skill`, `lms`, `knowledge`, `engagement`, `event`, `career`, `mcp`, `project`, `growth`（全49テーブルを `__init__.py` で固定順ロード） |
+| `models/` (11ドメイン) | `user`, `master`, `skill`, `lms`, `knowledge`, `engagement`, `event`, `career`, `mcp`, `project`, `growth`（全53テーブルを `__init__.py` で固定順ロード） |
 | `schemas/` (19ドメイン) | Pydantic v2 `ConfigDict(from_attributes=True)` 準拠の入出力スキーマ（`__init__.py` 互換維持、`admin`/`growth`/`master` 含む） |
-| `services/shared/` (5モジュール) | `audit`, `notifications`, `permissions`, `badges`, `formatting`（他ドメインサービス参照禁止のDAG共通層） |
+| `services/shared/` (6モジュール) | `audit`, `notifications`, `permissions`, `badges`, `formatting`, `quiz`（他ドメインサービス参照禁止のDAG共通層） |
 | `services/` (19ドメイン) | `admin`, `analytics`, `bookmarks`, `career`, `career_export`, `cms`, `events`, `growth`, `knowledge`, `lms`, `master`, `matrix`, `mcp`, `notifications`, `onboarding`, `projects`, `skills`, `skill_cms`, `users` |
 | `routers/` (20ドメイン) | ドメイン別 `APIRouter`（静的パス優先登録：`admin`, `growth`, `master` 含む。ルーター内直接DB操作を排除しサービス層へ委譲） |
 | `seeds/` (9ドメイン) | `base`, `masters`, `lms`, `knowledge`, `notifications`, `events`, `career`, `projects`, `growth`（`__init__.py` で統合投入） |
@@ -124,18 +124,18 @@ flowchart TB
 
 ---
 
-## 3. データベース物理設計（全49テーブル・マイグレーション）
+## 3. データベース物理設計（全53テーブル・マイグレーション）
 
-`backend/app/models/`（11ドメイン分割、`__init__.py` で一括登録）および `backend/migrate_sqlite_to_pg.py`（`TABLE_ORDER`）に定義された **全 49 テーブル** の構成である（PostgreSQL 予約語との衝突回避のため `app_user` 等を採用）。
+`backend/app/models/`（11ドメイン分割、`__init__.py` で一括登録）および `backend/migrate_sqlite_to_pg.py`（`TABLE_ORDER`）に定義された **全 53 テーブル** の構成である（PostgreSQL 予約語との衝突回避のため `app_user` 等を採用）。
 
-### 3-1. ドメイン別テーブル一覧（全 49 テーブル）
+### 3-1. ドメイン別テーブル一覧（全 53 テーブル）
 
 | ドメイン | テーブル物理名（`TABLE_ORDER` 準拠） | テーブル数 | 主な役割 |
 | :--- | :--- | :---: | :--- |
 | **ユーザー・組織・通知** | `app_user`, `user_supervisor`, `audit_log`, `mentor_gratitude`, `user_notification`, `user_bookmark` | 6 | 社員アカウント（5ロール・`name_kana`・`is_active`/`deactivated_at`・オンボーディング状態・ログイン回数）、N:N上長関係、監査ログ、感謝バッジ、通知、お気に入り |
 | **マスタ管理** | `department`, `master_option` | 2 | 部署マスタ（並び順・有効状態・社員一括リネーム）、汎用選択肢マスタ（`project_phase`［グループ付］/`industry`/`project_role`） |
 | **職種・スキル体系・履歴** | `job_type`, `skill_category`, `skill`, `job_type_skill`, `skill_item`, `skill_threshold`, `user_skill_item`, `user_skill`, `certification`, `user_certification`, `user_skill_history` | 11 | 職種目標水準、スキル階層・チェック項目・Lv閾値、自己評価＋上長承認(`endorsed_*`)、保有資格、変動タイムライン履歴 |
-| **LMS・クイズ・バッジ** | `learning_track`, `course`, `learning_track_course`, `lesson`, `course_quiz`, `quiz_question`, `quiz_choice`, `user_lesson_progress`, `user_course_progress`, `user_quiz_attempt`, `badge`, `user_badge` | 12 | 大コース・コース・単元、修了クイズ・設問・選択肢、受講/受験進捗、社内認定バッジ |
+| **LMS・クイズ・バッジ** | `learning_track`, `course`, `learning_track_course`, `lesson`, `lesson_quiz`, `lesson_quiz_question`, `lesson_quiz_choice`, `user_lesson_quiz_attempt`, `course_quiz`, `quiz_question`, `quiz_choice`, `user_lesson_progress`, `user_course_progress`, `user_quiz_attempt`, `badge`, `user_badge` | 16 | 大コース・コース・単元、**単元確認テスト（`is_required`・`question_type`・受験履歴）**、修了クイズ（`question_type` 拡張）、受講/受験進捗、社内認定バッジ |
 | **ナレッジ・勉強会** | `article`, `article_like`, `code_snippet`, `study_group`, `study_group_member`, `study_event`, `study_event_participant` | 7 | Markdown技術記事（`is_published` 下書き管理）、いいね、コードスニペット（`is_public` 非公開管理）、勉強会グループ＆イベント |
 | **業務経歴書** | `user_career_profile`, `user_career_skill`, `user_project_history` | 3 | 基本プロフィール・自己PR、経験年数付きスキルセット、参画プロジェクト履歴（`source_assignment_id` 自動差分同期元） |
 | **MCP 認証** | `user_api_token` | 1 | AIエージェント用 Personal Access Token（`token_prefix`, `token_hash` SHA-256一意制約, `expires_at`, `last_used_at`, `revoked_at`） |
@@ -208,10 +208,10 @@ flowchart TB
 | **社員管理・監査ログ** | `GET/POST/PUT /api/admin/users*`, `POST /api/admin/users/{id}/deactivate`, `/reactivate`, `/reset-password`, `GET /api/admin/audit-logs`, `GET /api/admin/audit-logs/export-csv` | 社員登録・編集（`name_kana`含む）、退職無効化（PAT即時失効＋アサイン自動終了）、パスワードリセット、監査ログ閲覧＆CSV出力（`admin`限定） |
 | **マスタ管理** | `GET /api/masters/options`, `/api/admin/masters/departments*`, `/api/admin/masters/certifications*`, `/api/admin/masters/tracks*` (`PUT .../courses`), `/api/admin/masters/study-groups*`, `/api/admin/masters/options*` | 認証済み向け選択肢マスタ参照、および `manager`/`admin` 向け6領域マスタCRUD（部署リネーム一括反映・409削除ガード・監査ログ） |
 | **組織・分析・マトリクス** | `GET /api/supervisors/relations`, `POST /api/supervisors/assign`, `POST /api/supervisors/unassign`, `GET /api/analytics/summary`, `GET /api/analytics/dashboard`, `GET /api/matrix/skills`, `GET /api/matrix/department-heatmap`, `GET /api/matrix/export-csv` | N:N上長割当、組織アナリティクス、全社マトリクス＆部署ヒートマップ＆UTF-8 BOM CSV出力 |
-| **LMS・コースCMS** | `GET /api/tracks`, `GET /api/courses/{id}`, `POST /api/lessons/{id}/complete`, `POST /api/courses/{id}/quiz/submit`, `/api/cms/courses*`, `/api/cms/skills*`, `/api/cms/job-types*` | コース受講・クイズ採点・バッジ付与、CMSコース/単元/クイズ管理、スキル定義マスタ管理 |
+| **LMS・コースCMS** | `GET /api/tracks`, `GET /api/courses/{id}`, `GET/POST /api/lessons/{id}/quiz*`, `POST /api/lessons/{id}/complete`（必須未合格409）, `POST /api/courses/{id}/quiz/submit`, `/api/cms/courses*` (`DELETE .../quiz`), `GET/PUT/DELETE /api/cms/lessons/{id}/quiz`, `/api/cms/skills*`, `/api/cms/job-types*` | コース受講・単元確認テスト＆修了テスト（単一/複数完全一致採点）・クイズ削除・バッジ付与、CMS管理、スキル定義マスタ管理 |
 | **ナレッジ・勉強会・画像** | `/api/articles*`, `/api/snippets*`, `POST /api/uploads/image`, `GET /uploads/{filename}`, `/api/study-groups*`, `/api/study-events*`, `/api/notifications*`, `/api/bookmarks*` | 技術記事（下書きフィルタ・いいね・ランキング）、コードスニペット、GCS/ローカル画像アップロード＆配信、勉強会・通知・ブックマーク |
 | **PAT管理・承認レビュー** | `GET/POST /api/mcp/tokens`, `DELETE /api/mcp/tokens/{token_id}`, `GET /api/admin/drafts`, `PATCH /api/articles/{id}/publish`, `PATCH /api/snippets/{id}/publish` | PAT一覧・発行・失効、全社未公開下書き（記事/スニペット/コース）取得、記事・スニペット承認公開（作成者へ通知送信） |
-| **MCP専用内部API** | `GET /api/mcp/tools/verify`, `/api/mcp/tools/skills`, `/api/mcp/tools/articles*`, `/api/mcp/tools/snippets*`, `/api/mcp/tools/courses*`, `/api/mcp/tools/my-drafts` | `currere-mcp` からのみ PAT 認証で呼び出す専用API群（書き込みは全件非公開ハードコード） |
+| **MCP専用内部API** | `GET /api/mcp/tools/verify`, `/api/mcp/tools/skills`, `/api/mcp/tools/articles*`, `/api/mcp/tools/snippets*`, `/api/mcp/tools/courses*`, `PUT /api/mcp/tools/lessons/{id}/quiz/draft`, `/api/mcp/tools/my-drafts` | `currere-mcp` からのみ PAT 認証で呼び出す専用API群（17ルート・書き込みは全件非公開ハードコード） |
 
 ---
 
@@ -254,7 +254,7 @@ flowchart TB
    * 発行上限：1ユーザーにつき有効トークン最大 5 本、有効期限：1〜365日（無期限発行不可）。
    * 保存形式：SHA-256 ハッシュのみ DB 保存（平文は発行レスポンス1回のみ返却）。
 4. **公開安全ガード（二重ロック）**:
-   * `mcp_server/app.py` には全 15 ツールのみを定義し、公開・削除ツールを持たない。
+   * `mcp_server/app.py` には全 16 ツールのみを定義し、公開・削除ツールを持たない。
    * バックエンド `/api/mcp/tools/*` は下書き新規作成時に `is_published=False` / `is_public=False` を強制し、更新時は「本人の未公開レコード」以外は `403 Forbidden` で拒否する。
    * 既存 Web API 側（`GET /api/articles/{id}`, `GET /api/snippets` 等）でも未公開下書きは本人・`manager`・`admin` 以外に露出しない。
 5. **GCS 非公開バケット ＆ Secret Manager**:
@@ -286,11 +286,11 @@ npm run dev
 
 ### 6-2. 自動テスト・ビルド・静的解析コマンド
 ```powershell
-# バックエンド単体・統合テスト (98 tests: OpenAPIスナップショット・RBAC/IDOR・全API。conftest.py により一時DBへ分離)
+# バックエンド単体・統合テスト (103 tests: OpenAPIスナップショット・RBAC/IDOR・単元確認テスト/複数選択・全API。conftest.py により一時DBへ分離)
 cd backend
 .\venv\Scripts\python.exe -m pytest -v
 
-# DB移行スクリプト ドライラン (全49テーブル・順序検証)
+# DB移行スクリプト ドライラン (全53テーブル・順序検証)
 .\venv\Scripts\python.exe migrate_sqlite_to_pg.py --dry-run
 
 # リモート MCP サーバ単体テスト (FastMCP ツール・認証ミドルウェア: 3 tests)
@@ -322,7 +322,7 @@ npm run lint
 4. **`currere-frontend`** をデプロイ（`BACKEND_URL=$BackendUrl`、`--min-instances 0`）。
 
 ### 7-2. SQLite ➔ Cloud SQL データ移行（`backend/migrate_sqlite_to_pg.py`）
-ローカル SQLite（`skill_platform.db`）から Cloud SQL PostgreSQL 16 へ全 49 テーブルのデータを移行する場合は、`deploy/README.md` の手順に従い**作業中のみ自分のグローバルIPを許可し、移行完了後直ちに `--clear-authorized-networks` で遮断**する。主キーの PostgreSQL シーケンスも自動で同期される。
+ローカル SQLite（`skill_platform.db`）から Cloud SQL PostgreSQL 16 へ全 53 テーブルのデータを移行する場合は、`deploy/README.md` の手順に従い**作業中のみ自分のグローバルIPを許可し、移行完了後直ちに `--clear-authorized-networks` で遮断**する。主キーの PostgreSQL シーケンスも自動で同期される。
 
 ### 7-3. コスト構造 ＆ ログ監視
 * **コスト最適化**: 3つの Cloud Run コンテナはいずれも `--min-instances 0 --cpu-throttling` のため待機課金ゼロ。Cloud SQL は東京リージョン（`asia-northeast1`）の `db-f1-micro`（シングルゾーン / SSD 10GB・上限20GB自動拡張）で月額約 1,500〜2,200 円、GCS 非公開バケットは数円〜の軽量運用が可能。

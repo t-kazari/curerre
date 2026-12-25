@@ -1,5 +1,5 @@
 """
-OpenAPI ルート / MCP 16ルート / SQLAlchemy 49テーブル スナップショット回帰テスト（BE-0）
+OpenAPI ルート / MCP 16ルート / SQLAlchemy 53テーブル スナップショット回帰テスト（BE-0）
 リファクタリング前後で公開 API 契約・DB スキーマ・後方互換エクスポートが一切壊れていないことを保証する。
 """
 
@@ -73,6 +73,7 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("PATCH", "/api/cms/courses/{course_id}/publish"),
     ("GET", "/api/cms/courses/{course_id}/quiz"),
     ("PUT", "/api/cms/courses/{course_id}/quiz"),
+    ("DELETE", "/api/cms/courses/{course_id}/quiz"),
     ("POST", "/api/cms/courses/{course_id}/unarchive"),
     ("GET", "/api/cms/dashboard"),
     ("POST", "/api/cms/job-types"),
@@ -81,6 +82,9 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("PUT", "/api/cms/job-types/{job_type_id}/benchmarks"),
     ("DELETE", "/api/cms/lessons/{lesson_id}"),
     ("PUT", "/api/cms/lessons/{lesson_id}"),
+    ("GET", "/api/cms/lessons/{lesson_id}/quiz"),
+    ("PUT", "/api/cms/lessons/{lesson_id}/quiz"),
+    ("DELETE", "/api/cms/lessons/{lesson_id}/quiz"),
     ("POST", "/api/cms/skill-categories"),
     ("DELETE", "/api/cms/skill-categories/{category_id}"),
     ("PUT", "/api/cms/skill-categories/{category_id}"),
@@ -111,6 +115,8 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("GET", "/api/job-types"),
     ("GET", "/api/lessons/{lesson_id}"),
     ("POST", "/api/lessons/{lesson_id}/complete"),
+    ("GET", "/api/lessons/{lesson_id}/quiz"),
+    ("POST", "/api/lessons/{lesson_id}/quiz/submit"),
     ("GET", "/api/masters/options"),
     ("GET", "/api/matrix/department-heatmap"),
     ("GET", "/api/matrix/export-csv"),
@@ -127,6 +133,7 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("GET", "/api/mcp/tools/courses/{course_id}"),
     ("POST", "/api/mcp/tools/courses/{course_id}/lessons/draft"),
     ("PUT", "/api/mcp/tools/courses/{course_id}/quiz/draft"),
+    ("PUT", "/api/mcp/tools/lessons/{lesson_id}/quiz/draft"),
     ("GET", "/api/mcp/tools/my-drafts"),
     ("GET", "/api/mcp/tools/skills"),
     ("GET", "/api/mcp/tools/snippets"),
@@ -209,9 +216,9 @@ def _collect_openapi_operations() -> set[tuple[str, str]]:
 
 
 def test_openapi_routes_and_methods_snapshot():
-    """全HTTPルート（182オペレーション）がスナップショットと完全一致すること"""
+    """全HTTPルート（189オペレーション）がスナップショットと完全一致すること"""
     actual_ops = _collect_openapi_operations()
-    assert len(EXPECTED_OPENAPI_OPERATIONS) == 182
+    assert len(EXPECTED_OPENAPI_OPERATIONS) == 189
     assert actual_ops == EXPECTED_OPENAPI_OPERATIONS, (
         f"OpenAPI差分検出: missing={EXPECTED_OPENAPI_OPERATIONS - actual_ops}, "
         f"unexpected={actual_ops - EXPECTED_OPENAPI_OPERATIONS}"
@@ -219,23 +226,23 @@ def test_openapi_routes_and_methods_snapshot():
 
 
 def test_mcp_tool_routes_snapshot():
-    """currere-mcp 用の 16 ルートが完全一致し、公開・削除ルートが混入していないこと"""
+    """currere-mcp 用の 17 ルートが完全一致し、公開・削除ルートが混入していないこと"""
     actual_mcp_ops = {
         op for op in _collect_openapi_operations() if op[1].startswith("/api/mcp/tools/")
     }
-    assert len(EXPECTED_MCP_TOOL_OPERATIONS) == 16
+    assert len(EXPECTED_MCP_TOOL_OPERATIONS) == 17
     assert actual_mcp_ops == EXPECTED_MCP_TOOL_OPERATIONS
     for method, path in actual_mcp_ops:
         assert method != "DELETE"
         assert "publish" not in path.lower()
 
 
-def test_sqlalchemy_metadata_49_tables_and_migration_order():
-    """Base.metadata が全49テーブルを保持し migrate_sqlite_to_pg.TABLE_ORDER と完全一致すること"""
+def test_sqlalchemy_metadata_53_tables_and_migration_order():
+    """Base.metadata が全53テーブルを保持し migrate_sqlite_to_pg.TABLE_ORDER と完全一致すること"""
     metadata_tables = set(Base.metadata.tables.keys())
     expected_tables = set(TABLE_ORDER)
-    assert len(TABLE_ORDER) == 49
-    assert len(metadata_tables) == 49
+    assert len(TABLE_ORDER) == 53
+    assert len(metadata_tables) == 53
     assert metadata_tables == expected_tables
 
 
@@ -246,8 +253,12 @@ def test_backward_compatible_exports():
     assert isinstance(UPLOAD_DIR, str) and len(UPLOAD_DIR) > 0
     assert SessionLocal is not None and engine is not None and DATABASE_URL
 
-    # models パッケージからの代表クラス＆全49モデル数確認
-    assert len(models.__all__) == 49
+    # models パッケージからの代表クラス＆全53モデル数確認
+    assert len(models.__all__) == 53
+    assert hasattr(models, "LessonQuiz")
+    assert hasattr(models, "LessonQuizQuestion")
+    assert hasattr(models, "LessonQuizChoice")
+    assert hasattr(models, "UserLessonQuizAttempt")
     assert hasattr(models, "User")
     assert hasattr(models, "ClientAccount")
     assert hasattr(models, "Project")
@@ -259,7 +270,7 @@ def test_backward_compatible_exports():
     assert hasattr(models, "MasterOption")
 
     # schemas パッケージからの代表クラス・エイリアス・定数確認
-    assert len(schemas.__all__) == 238
+    assert len(schemas.__all__) == 242
     assert hasattr(schemas, "UserPublicProfile")
     assert schemas.SkillResponse is schemas.SkillBase
     assert schemas.SkillItemResponse is schemas.SkillItemBase

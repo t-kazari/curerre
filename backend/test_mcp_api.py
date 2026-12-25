@@ -229,6 +229,172 @@ def test_mcp_draft_guards_rbac_and_admin_review_flow():
         )
         assert les_res.status_code == 200
         assert les_res.json()["course_is_published"] is False
+        lesson_id = les_res.json()["id"]
+
+        # 単元確認テスト下書き（単一 + 複数選択、必須）の作成
+        lquiz_res = client.put(
+            f"/api/mcp/tools/lessons/{lesson_id}/quiz/draft",
+            headers=creator_pat,
+            json={
+                "title": "単元1確認テスト",
+                "passing_percentage": 80,
+                "is_required": True,
+                "questions": [
+                    {
+                        "question_text": "単一選択テスト",
+                        "question_type": "single",
+                        "choices": [
+                            {"choice_text": "正解A", "is_correct": True},
+                            {"choice_text": "不正解B", "is_correct": False},
+                        ],
+                    },
+                    {
+                        "question_text": "複数選択テスト",
+                        "question_type": "multiple",
+                        "choices": [
+                            {"choice_text": "正解1", "is_correct": True},
+                            {"choice_text": "正解2", "is_correct": True},
+                            {"choice_text": "不正解3", "is_correct": False},
+                        ],
+                    },
+                ],
+            },
+        )
+        assert lquiz_res.status_code == 200, lquiz_res.text
+        lquiz_json = lquiz_res.json()
+        assert lquiz_json["course_is_published"] is False
+        assert lquiz_json["is_required"] is True
+        assert lquiz_json["questions_count"] == 2
+        created_quiz_id = lquiz_json["quiz_id"]
+
+        # 更新時に親 quiz_id が維持され、is_required を任意へ変更できること
+        lquiz_upd = client.put(
+            f"/api/mcp/tools/lessons/{lesson_id}/quiz/draft",
+            headers=creator_pat,
+            json={
+                "title": "単元1確認テスト（更新）",
+                "passing_percentage": 100,
+                "is_required": False,
+                "questions": [
+                    {
+                        "question_text": "更新後設問",
+                        "question_type": "multiple",
+                        "choices": [
+                            {"choice_text": "A", "is_correct": True},
+                            {"choice_text": "B", "is_correct": True},
+                        ],
+                    }
+                ],
+            },
+        )
+        assert lquiz_upd.status_code == 200
+        assert lquiz_upd.json()["quiz_id"] == created_quiz_id
+        assert lquiz_upd.json()["is_required"] is False
+
+        # 本人の下書きコース詳細には lesson_quiz の設問・正解が含まれること
+        own_course_detail = client.get(
+            f"/api/mcp/tools/courses/{course_id}",
+            headers=creator_pat,
+        )
+        assert own_course_detail.status_code == 200
+        own_lesson = own_course_detail.json()["lessons"][0]
+        assert own_lesson["has_quiz"] is True
+        assert own_lesson["quiz_is_required"] is False
+        assert own_lesson["quiz_question_count"] == 1
+        assert "lesson_quiz" in own_lesson
+        assert own_lesson["lesson_quiz"]["questions"][0]["question_type"] == "multiple"
+
+        # 権限なし（一般社員・非メンター）からの単元確認テスト作成は 403
+        assert (
+            client.put(
+                f"/api/mcp/tools/lessons/{lesson_id}/quiz/draft",
+                headers=sato_pat,
+                json={
+                    "title": "不正作成",
+                    "questions": [
+                        {
+                            "question_text": "Q",
+                            "choices": [
+                                {"choice_text": "A", "is_correct": True},
+                                {"choice_text": "B", "is_correct": False},
+                            ],
+                        }
+                    ],
+                },
+            ).status_code
+            == 403
+        )
+
+        # 公開済みコースの単元に対する編集は 403、詳細取得でも正解漏洩なし
+        db_pub = SessionLocal()
+        try:
+            pub_course = (
+                db_pub.query(models.Course)
+                .filter(models.Course.is_published == True, models.Course.is_archived == False)
+                .first()
+            )
+            pub_lesson = (
+                db_pub.query(models.Lesson)
+                .filter(models.Lesson.course_id == pub_course.id)
+                .first()
+            )
+            pub_course_id = pub_course.id
+            pub_lesson_id = pub_lesson.id
+        finally:
+            db_pub.close()
+
+        assert (
+            client.put(
+                f"/api/mcp/tools/lessons/{pub_lesson_id}/quiz/draft",
+                headers=creator_pat,
+                json={
+                    "title": "公開済み改変試み",
+                    "questions": [
+                        {
+                            "question_text": "Q",
+                            "choices": [
+                                {"choice_text": "A", "is_correct": True},
+                                {"choice_text": "B", "is_correct": False},
+                            ],
+                        }
+                    ],
+                },
+            ).status_code
+            == 403
+        )
+
+        pub_detail = client.get(
+            f"/api/mcp/tools/courses/{pub_course_id}",
+            headers=sato_pat,
+        )
+        assert pub_detail.status_code == 200
+        for ls in pub_detail.json()["lessons"]:
+            assert "lesson_quiz" not in ls
+
+        # 他者（creator以外でCMS権限あり）が他人の下書きコース単元を編集しようとすると 403
+        yamada_tok = client.post("/api/mcp/tokens", headers=yamada_headers, json={"name": "yamada-mcp"})
+        assert yamada_tok.status_code == 200
+        created_token_ids.append(yamada_tok.json()["token"]["id"])
+        yamada_pat = {"Authorization": f"Bearer {yamada_tok.json()['plain_token']}"}
+        assert (
+            client.put(
+                f"/api/mcp/tools/lessons/{lesson_id}/quiz/draft",
+                headers=yamada_pat,
+                json={
+                    "title": "他者編集試み",
+                    "questions": [
+                        {
+                            "question_text": "Q",
+                            "choices": [
+                                {"choice_text": "A", "is_correct": True},
+                                {"choice_text": "B", "is_correct": False},
+                            ],
+                        }
+                    ],
+                },
+            ).status_code
+            == 403
+        )
 
         quiz_res = client.put(
             f"/api/mcp/tools/courses/{course_id}/quiz/draft",

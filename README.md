@@ -34,11 +34,11 @@
 | :--- | :--- | :--- |
 | 📄 **[第1部: 概要・導入提案書](docs/01_executive_proposal.md)** | 経営層・役員・上司 | 課題解決ストーリー、コア価値、業務経歴書＆アカウント・案件稼働管理＆AI連携による業務効率化、2つのクラウド運用モード（PoC 0円／本番永続化）、15分実演シナリオ |
 | 📘 **[第2部: 操作・利用マニュアル](docs/02_user_manual.md)** | 全社員・営業・管理職・管理者 | ロール別（一般社員／営業／管理職／作成者／管理者）操作手順、初回オンボーディング、業務経歴書出力、アカウント＆案件・稼働管理、PAT発行、承認レビュー手順、FAQ |
-| 🛠 **[第3部: 技術設計・運用保守書](docs/03_technical_specification.md)** | 開発者・インフラ運用者 | 3コンテナ＋Cloud SQL＋GCS アーキテクチャ（Mermaid）、**モジュラーコード構成（BE層別分割・FE Vertical Slice）**、全49テーブル設計、主要API、5ロールRBAC＋再帰上長・**JWT DI統一＆IDOR対策**、監査ログ、成長支援・承認フロー、マスタ管理API |
-| 🤖 **[第4部: リモートMCP ＆ スキル活用ガイド](docs/04_mcp_and_skills_guide.md)** | 開発者・AI利用者・承認者 | Antigravity / Claude Code からの PAT 接続手順、全15 MCPツール仕様、公開安全ガード、`/admin/reviews` 承認運用、公式スキルの配布方法 |
-| ⚡ **[公式AIスキル: `currere-mcp-authoring`](.agents/skills/currere-mcp-authoring/SKILL.md)** | AIエージェント利用者 | 社外秘サニタイズルールの強制と、技術記事・スニペット・学習コース案の安全な下書き作成標準手順 |
-| 📊 **[導入提案スライド (PowerPoint)](docs/Currere_Executive_Presentation.pptx)** | 経営層・役員・上司 | **全17スライド Ver 2.3.0（16:9ワイド画面・2026年12月改訂）**。4課題、自律循環サイクル、オンボーディング＆4タブUX、業務経歴書（自動同期・提案バンドル出力）、**アカウント＆案件・要員マッチング**、**1on1・目標・上長スキル承認**、統一マスタ＆ライフサイクル統制、リモートFastMCP、永続化コスト比較 |
-| 📗 **[Webアプリケーション仕様書 (Excel)](docs/Currere_Web_Application_Specification.xlsx)** | 社内展開・情シス・開発受託 | **全7シート Ver 2.3.0（Meiryo UI・2026年12月改訂）**。表紙・改訂履歴、3コンテナ＆モジュラーアーキテクチャ概要、全機能一覧、画面一覧（全25画面）、DB定義書（全49テーブル一覧＋物理定義）、API/MCP仕様書、5ロール権限マトリクス（RBAC） |
+| 🛠 **[第3部: 技術設計・運用保守書](docs/03_technical_specification.md)** | 開発者・インフラ運用者 | 3コンテナ＋Cloud SQL＋GCS アーキテクチャ（Mermaid）、**モジュラーコード構成（BE層別分割・FE Vertical Slice）**、全53テーブル設計、主要API、5ロールRBAC＋再帰上長・**JWT DI統一＆IDOR対策**、単元確認テスト＆複数選択採点、監査ログ、成長支援、マスタ管理API |
+| 🤖 **[第4部: リモートMCP ＆ スキル活用ガイド](docs/04_mcp_and_skills_guide.md)** | 開発者・AI利用者・承認者 | Antigravity / Claude Code からの PAT 接続手順、全16 MCPツール仕様、公開安全ガード、`/admin/reviews` 承認運用、公式スキルの配布方法 |
+| ⚡ **[公式AIスキル: `currere-mcp-authoring`](.agents/skills/currere-mcp-authoring/SKILL.md)** | AIエージェント利用者 | 社外秘サニタイズルールの強制と、技術記事・スニペット・学習コース/単元確認テスト案の安全な下書き作成標準手順 |
+| 📊 **[導入提案スライド (PowerPoint)](docs/Currere_Executive_Presentation.pptx)** | 経営層・役員・上司 | **全17スライド Ver 2.4.0（16:9ワイド画面・2026年12月改訂）**。4課題、自律循環サイクル、オンボーディング＆4タブUX、業務経歴書（自動同期・提案バンドル出力）、アカウント＆案件・要員マッチング、1on1・目標・上長スキル承認、**単元確認テスト（必須/任意）・単一/複数選択・MCP 16ツール**、統一マスタ＆ライフサイクル統制 |
+| 📗 **[Webアプリケーション仕様書 (Excel)](docs/Currere_Web_Application_Specification.xlsx)** | 社内展開・情シス・開発受託 | **全7シート Ver 2.4.0（Meiryo UI・2026年12月改訂）**。表紙・改訂履歴、3コンテナ＆モジュラーアーキテクチャ概要、全機能一覧、画面一覧（全25画面）、DB定義書（全53テーブル一覧＋物理定義）、API/MCP仕様書（全16ツール）、5ロール権限マトリクス（RBAC） |
 
 ---
 
@@ -51,8 +51,8 @@
 
 ### (2) スキル可視化 ＆ 自律型LMS・コース作成CMS
 - **多軸レーダーチャート ⇄ バーマトリクス切り替え**: カテゴリ別タブ（5〜8軸最適化）と横棒一覧を切り替え可能。目標職種適合率ゲージや重点ギャップTOP3を自動算出します。
-- **3階層LMS (`/courses`, `/courses/[courseId]`)**: 大コース（トラック）➔ コース ➔ 単元（Markdown・動画・スライド）➔ 修了クイズ。合格時は祝福演出とともに社内認定バッジを付与し、連動するスキル項目へ自動加点・レベルアップします。
-- **コース作成・編集CMS (`/admin/courses`, `/admin/courses/[courseId]/edit`)**: 左右プレビュー付きコース設定、Markdown単元エディタ、正解ハイライト付きクイズビルダー、履歴保護のためのアーカイブ管理を搭載。
+- **3階層LMS ＆ 単元確認テスト・単一/複数選択両対応 (`/courses`, `/courses/[courseId]`)**: 大コース（トラック）➔ コース ➔ 単元（Markdown・動画・スライド）➔ **各単元確認テスト（任意作成・必須/任意切替・インライン受験）** ➔ コース修了テスト（任意作成・飛び級可・削除可）。単一選択（ラジオ）＋複数選択（チェックボックス・完全一致採点）に両対応し、必須/任意とも合格時は単元自動完了、左シラバスに状態バッジと最高スコア/受験回数を表示します。
+- **コース作成・編集CMS (`/admin/courses`, `/admin/courses/[courseId]/edit`)**: 左右プレビュー付きコース設定、Markdown単元エディタ、`[教材本文 / 確認テスト]` サブ切替、単元・修了共通の `QuizEditorForm`（単一/複数切替・必須/任意トグル・テスト削除）、単元確認テストサマリ＆ジャンプ導線、履歴保護アーカイブ管理を搭載。
 
 ### (3) 業務経歴書管理 ＆ 自動差分同期・提案バンドル出力（全階層上長・営業連携）
 - **マイダッシュボード第4タブ (`/?tab=career`) ＆ メンバー別経歴書 (`/career/[userId]`)**: 自己PR（自動ドラフト生成機能付き）、スキル別経験年数、参画プロジェクト実績を一元管理し、Currere のスキル・資格データと連動（2.5秒デバウンス自動保存）。
@@ -61,7 +61,7 @@
 - **厳格な閲覧範囲・編集権限**: 本人・再帰的全階層上長（循環対策BFS）・管理者（`admin`）・営業担当（`sales`）が閲覧でき、編集は本人と `admin` 代理編集のみ許可されます（他メンバー閲覧時は誤送信防止のためマスキングONを初期値）。
 
 ### (4) リモート FastMCP サーバ連携 ＆ 公開安全ガード・統合承認レビュー
-- **独立リモート MCP コンテナ (`currere-mcp`)**: Antigravity や Claude Code などから PAT（`currere_pat_...`）認証で接続し、社内ナレッジ（記事・スニペット・コース）の横断検索と下書き作成を実行可能（全15ツール・`stateless_http=True`）。
+- **独立リモート MCP コンテナ (`currere-mcp`)**: Antigravity や Claude Code などから PAT（`currere_pat_...`）認証で接続し、社内ナレッジ（記事・スニペット・コース・単元確認テスト）の横断検索と下書き作成を実行可能（全16ツール・`stateless_http=True`）。
 - **公開安全ガード（二重ロック）**: MCP サーバ側に本公開・削除ツールを置かず、バックエンド API 側でもハードコードで非公開（`is_published=False` / `is_public=False`）を強制。公開済みや他者下書きの更新も遮断します。
 - **AI連携キー (PAT) 管理 (`/settings/mcp`) ＆ 統合承認レビュー (`/admin/reviews`)**: 1人最大5本・有効期限1〜365日（無期限不可・SHA-256ハッシュ保存）のPAT発行と接続スニペットコピーに対応。承認者（`manager` / `admin`）は未公開下書きを横断確認して1クリック公開でき、承認時は作成者へアプリ内通知が自動送信されます。
 
@@ -93,16 +93,16 @@
 - **フロントエンド (`currere-frontend`)**: Next.js 16 (App Router, Standalone), React 19, TypeScript, Tailwind CSS v4, Recharts, Canvas-Confetti, Lucide React（実行時 `BACKEND_URL` 参照の Route Handler プロキシ経由で API・画像を中継）
   - モジュラー構成：`src/lib/api/`（`client.ts`＋`types/common.ts`＋ドメインモジュール計19ファイル＋互換バレル）、`src/lib/auth/rbac.ts`、`src/context/{User,Theme,Toast}Context.tsx`、`src/components/{ui,shared,layout}/`、`src/features/`（12ドメインの Vertical Slice、`admin-masters` / `admin-users` / `admin-audit` / `growth` 含む）
 - **バックエンド (`currere-backend`)**: FastAPI (Python 3.12), SQLAlchemy 2.0, Pydantic v2, Uvicorn, `openpyxl`, `reportlab`
-  - 層別ドメイン分割：`app/main.py`＋`app/core/`（7モジュール）＋`app/models/`（11ドメイン・49テーブル）＋`app/schemas/`（19ドメイン）＋`app/services/shared/`（循環排除共通層5モジュール）＋`app/services/`（19ドメイン）＋`app/routers/`（20ドメイン）＋`app/seeds/`（9ドメイン）
+  - 層別ドメイン分割：`app/main.py`＋`app/core/`（7モジュール）＋`app/models/`（11ドメイン・53テーブル）＋`app/schemas/`（19ドメイン）＋`app/services/shared/`（循環排除共通層6モジュール）＋`app/services/`（19ドメイン）＋`app/routers/`（20ドメイン）＋`app/seeds/`（9ドメイン）
 - **リモート MCP (`currere-mcp`)**: FastMCP 4.2.7 (`streamable-http` / `stateless_http=True`), `httpx`, Starlette PAT認証ミドルウェア
 - **データベース ＆ ストレージ**:
   - 本番：Cloud SQL for PostgreSQL 16（`db-f1-micro` / Unixソケット接続）＋ Cloud Storage 非公開バケット ＋ Secret Manager
   - ローカル・PoC：SQLite 3 ＋ ローカルファイルシステム
-- **テーブル構成（全 49 テーブル・PostgreSQL予約語回避済み）**:
+- **テーブル構成（全 53 テーブル・PostgreSQL予約語回避済み）**:
   - **ユーザー・組織・通知**: `app_user`, `user_supervisor`, `audit_log`, `mentor_gratitude`, `user_notification`, `user_bookmark`
   - **マスタ管理**: `department`, `master_option`（担当工程・業種・役割名）
   - **スキル・職種・資格・履歴**: `job_type`, `job_type_skill`, `skill_category`, `skill`, `skill_item`, `skill_threshold`, `user_skill_item`, `user_skill`, `user_skill_history`, `certification`, `user_certification`
-  - **LMS・バッジ**: `learning_track`, `learning_track_course`, `course`, `lesson`, `course_quiz`, `quiz_question`, `quiz_choice`, `user_lesson_progress`, `user_course_progress`, `user_quiz_attempt`, `badge`, `user_badge`
+  - **LMS・バッジ**: `learning_track`, `learning_track_course`, `course`, `lesson`, `lesson_quiz`, `lesson_quiz_question`, `lesson_quiz_choice`, `user_lesson_quiz_attempt`, `course_quiz`, `quiz_question`, `quiz_choice`, `user_lesson_progress`, `user_course_progress`, `user_quiz_attempt`, `badge`, `user_badge`
   - **ナレッジ・勉強会**: `article`, `article_like`, `code_snippet`, `study_group`, `study_group_member`, `study_event`, `study_event_participant`
   - **業務経歴書**: `user_career_profile`, `user_career_skill`, `user_project_history`
   - **MCP 認証**: `user_api_token`

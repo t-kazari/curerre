@@ -128,3 +128,10 @@ class McpQuizDraftUpsert(BaseModel):
     title: str
     passing_percentage: int = 80
     questions: List[QuizQuestionAdmin] = []
+
+
+class McpLessonQuizDraftUpsert(BaseModel):
+    title: str
+    passing_percentage: int = 80
+    is_required: bool = True
+    questions: List[QuizQuestionAdmin] = []

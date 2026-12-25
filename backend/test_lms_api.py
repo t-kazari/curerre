@@ -21,6 +21,7 @@ def test_lms_flow():
     db_clean.query(models.UserLessonProgress).filter(models.UserLessonProgress.user_id == 1).delete()
     db_clean.query(models.UserCourseProgress).filter(models.UserCourseProgress.user_id == 1).delete()
     db_clean.query(models.UserQuizAttempt).filter(models.UserQuizAttempt.user_id == 1).delete()
+    db_clean.query(models.UserLessonQuizAttempt).filter(models.UserLessonQuizAttempt.user_id == 1).delete()
     db_clean.query(models.UserBadge).filter(models.UserBadge.user_id == 1).delete()
     db_clean.commit()
     db_clean.close()

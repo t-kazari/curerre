@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -65,6 +65,7 @@ class QuizChoiceAdmin(BaseModel):
 class QuizQuestionAdmin(BaseModel):
     id: Optional[int] = None
     question_text: str
+    question_type: Literal["single", "multiple"] = "single"
     explanation: Optional[str] = None
     sort_order: int = 0
     choices: List[QuizChoiceAdmin] = []
@@ -73,6 +74,13 @@ class QuizQuestionAdmin(BaseModel):
 class QuizAdminUpsert(BaseModel):
     title: str
     passing_percentage: int = 80
+    questions: List[QuizQuestionAdmin] = []
+
+
+class LessonQuizAdminUpsert(BaseModel):
+    title: str
+    passing_percentage: int = Field(default=80, ge=1, le=100)
+    is_required: bool = True
     questions: List[QuizQuestionAdmin] = []
 
 

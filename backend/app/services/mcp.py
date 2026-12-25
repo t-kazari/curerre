@@ -607,7 +607,10 @@ def mcp_get_course_detail(db: Session, user: models.User, course_id: int) -> dic
         .options(
             joinedload(models.Course.skill),
             joinedload(models.Course.quiz).selectinload(models.CourseQuiz.questions).selectinload(models.QuizQuestion.choices),
-            selectinload(models.Course.lessons),
+            selectinload(models.Course.lessons)
+            .joinedload(models.Lesson.quiz)
+            .selectinload(models.LessonQuiz.questions)
+            .selectinload(models.LessonQuizQuestion.choices),
             selectinload(models.Course.track_associations).joinedload(models.LearningTrackCourse.track),
         )
         .filter(models.Course.id == course_id, models.Course.is_archived == False)
@@ -618,6 +621,8 @@ def mcp_get_course_detail(db: Session, user: models.User, course_id: int) -> dic
     if not c.is_published and c.author_id != user.id:
         raise HTTPException(status_code=403, detail="他者の下書きコースは MCP 経由では閲覧できません。")
 
+    is_own_draft = (not c.is_published) and (c.author_id == user.id)
+
     quiz_info = None
     if c.quiz:
         quiz_info = {
@@ -627,11 +632,12 @@ def mcp_get_course_detail(db: Session, user: models.User, course_id: int) -> dic
             "questions_count": len(c.quiz.questions),
         }
         # 本人の下書きコースのみ設問詳細を返却（公開コースの正解漏洩を防止）
-        if not c.is_published and c.author_id == user.id:
+        if is_own_draft:
             quiz_info["questions"] = [
                 {
                     "id": q.id,
                     "question_text": q.question_text,
+                    "question_type": q.question_type or "single",
                     "explanation": q.explanation,
                     "sort_order": q.sort_order,
                     "choices": [
@@ -641,6 +647,45 @@ def mcp_get_course_detail(db: Session, user: models.User, course_id: int) -> dic
                 }
                 for q in c.quiz.questions
             ]
+
+    lessons_out = []
+    for l in sorted(c.lessons, key=lambda x: (x.sort_order, x.id)):
+        l_quiz = l.quiz
+        lesson_entry = {
+            "id": l.id,
+            "title": l.title,
+            "sort_order": l.sort_order,
+            "content_type": l.content_type,
+            "content_body": l.content_body,
+            "media_url": l.media_url,
+            "has_quiz": l_quiz is not None,
+            "quiz_is_required": bool(l_quiz.is_required) if l_quiz else False,
+            "quiz_question_count": len(l_quiz.questions) if l_quiz else 0,
+            "quiz_passing_percentage": l_quiz.passing_percentage if l_quiz else None,
+        }
+        # 本人の下書きコースのみ単元確認テストの設問・正解を返却（公開コースでの正解漏洩を防止）
+        if l_quiz and is_own_draft:
+            lesson_entry["lesson_quiz"] = {
+                "id": l_quiz.id,
+                "title": l_quiz.title,
+                "passing_percentage": l_quiz.passing_percentage,
+                "is_required": bool(l_quiz.is_required),
+                "questions": [
+                    {
+                        "id": q.id,
+                        "question_text": q.question_text,
+                        "question_type": q.question_type or "single",
+                        "explanation": q.explanation,
+                        "sort_order": q.sort_order,
+                        "choices": [
+                            {"id": ch.id, "choice_text": ch.choice_text, "is_correct": ch.is_correct}
+                            for ch in q.choices
+                        ],
+                    }
+                    for q in l_quiz.questions
+                ],
+            }
+        lessons_out.append(lesson_entry)
 
     return {
         "id": c.id,
@@ -652,17 +697,7 @@ def mcp_get_course_detail(db: Session, user: models.User, course_id: int) -> dic
         "estimated_minutes": c.estimated_minutes,
         "is_published": c.is_published,
         "author_id": c.author_id,
-        "lessons": [
-            {
-                "id": l.id,
-                "title": l.title,
-                "sort_order": l.sort_order,
-                "content_type": l.content_type,
-                "content_body": l.content_body,
-                "media_url": l.media_url,
-            }
-            for l in sorted(c.lessons, key=lambda x: (x.sort_order, x.id))
-        ],
+        "lessons": lessons_out,
         "quiz": quiz_info,
     }
 
@@ -1039,20 +1074,15 @@ def mcp_upsert_quiz_for_course_draft(
     data: schemas.McpQuizDraftUpsert,
 ) -> dict:
     """本人の下書きコースへ修了クイズを設定・更新（公開済み・他者コースは 403 拒否）"""
-    course = _assert_own_draft_course_for_mcp(db, user, course_id)
+    from app.services.shared.quiz import validate_quiz_payload
 
-    if not data.questions:
-        raise HTTPException(status_code=400, detail="クイズには1問以上の設問を指定してください。")
-    for idx, q in enumerate(data.questions, start=1):
-        if len(q.choices) < 2:
-            raise HTTPException(status_code=400, detail=f"設問{idx}には2つ以上の選択肢を指定してください。")
-        if not any(ch.is_correct for ch in q.choices):
-            raise HTTPException(status_code=400, detail=f"設問{idx}には1つ以上の正解選択肢を指定してください。")
+    course = _assert_own_draft_course_for_mcp(db, user, course_id)
+    clean_title = validate_quiz_payload(data.title, data.passing_percentage, data.questions)
 
     quiz = db.query(models.CourseQuiz).filter(models.CourseQuiz.course_id == course.id).first()
     if quiz:
-        quiz.title = data.title.strip()
-        quiz.passing_percentage = max(1, min(100, int(data.passing_percentage)))
+        quiz.title = clean_title
+        quiz.passing_percentage = int(data.passing_percentage)
         # 既存設問を置換
         for old_q in list(quiz.questions):
             db.delete(old_q)
@@ -1060,8 +1090,8 @@ def mcp_upsert_quiz_for_course_draft(
     else:
         quiz = models.CourseQuiz(
             course_id=course.id,
-            title=data.title.strip(),
-            passing_percentage=max(1, min(100, int(data.passing_percentage))),
+            title=clean_title,
+            passing_percentage=int(data.passing_percentage),
         )
         db.add(quiz)
         db.flush()
@@ -1069,7 +1099,8 @@ def mcp_upsert_quiz_for_course_draft(
     for q_idx, q_in in enumerate(data.questions, start=1):
         q_row = models.QuizQuestion(
             quiz_id=quiz.id,
-            question_text=q_in.question_text,
+            question_text=q_in.question_text.strip(),
+            question_type=q_in.question_type,
             explanation=q_in.explanation,
             sort_order=q_in.sort_order if q_in.sort_order else q_idx,
         )
@@ -1079,7 +1110,7 @@ def mcp_upsert_quiz_for_course_draft(
             db.add(
                 models.QuizChoice(
                     question_id=q_row.id,
-                    choice_text=ch_in.choice_text,
+                    choice_text=ch_in.choice_text.strip(),
                     is_correct=bool(ch_in.is_correct),
                     sort_order=ch_in.sort_order if ch_in.sort_order else c_idx,
                 )
@@ -1103,4 +1134,90 @@ def mcp_upsert_quiz_for_course_draft(
         "questions_count": len(data.questions),
         "course_is_published": False,
         "message": "下書きコースに修了クイズを設定しました。",
+    }
+
+
+def mcp_upsert_lesson_quiz_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    lesson_id: int,
+    data: schemas.McpLessonQuizDraftUpsert,
+) -> dict:
+    """本人の下書きコース配下の単元へ確認テストを設定・更新（公開済み・アーカイブ・他者コースは 403 拒否）"""
+    from app.services.shared.quiz import validate_quiz_payload
+
+    check_cms_permission(user)
+    lesson = db.query(models.Lesson).filter(models.Lesson.id == lesson_id).first()
+    if not lesson:
+        raise HTTPException(status_code=404, detail="指定された単元が見つかりません。")
+
+    course = _assert_own_draft_course_for_mcp(db, user, lesson.course_id)
+    clean_title = validate_quiz_payload(data.title, data.passing_percentage, data.questions)
+
+    quiz = db.query(models.LessonQuiz).filter(models.LessonQuiz.lesson_id == lesson.id).first()
+    if quiz:
+        quiz.title = clean_title
+        quiz.passing_percentage = int(data.passing_percentage)
+        quiz.is_required = bool(data.is_required)
+        # SQLite FK未設定環境での子レコード孤児化防止のため ORM カスケードで削除
+        for old_q in list(quiz.questions):
+            db.delete(old_q)
+        db.flush()
+    else:
+        quiz = models.LessonQuiz(
+            lesson_id=lesson.id,
+            title=clean_title,
+            passing_percentage=int(data.passing_percentage),
+            is_required=bool(data.is_required),
+        )
+        db.add(quiz)
+        db.flush()
+
+    for q_idx, q_in in enumerate(data.questions, start=1):
+        q_row = models.LessonQuizQuestion(
+            quiz_id=quiz.id,
+            question_text=q_in.question_text.strip(),
+            question_type=q_in.question_type,
+            explanation=q_in.explanation,
+            sort_order=q_in.sort_order if q_in.sort_order else q_idx,
+        )
+        db.add(q_row)
+        db.flush()
+        for c_idx, ch_in in enumerate(q_in.choices, start=1):
+            db.add(
+                models.LessonQuizChoice(
+                    question_id=q_row.id,
+                    choice_text=ch_in.choice_text.strip(),
+                    is_correct=bool(ch_in.is_correct),
+                    sort_order=ch_in.sort_order if ch_in.sort_order else c_idx,
+                )
+            )
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_UPSERT_LESSON_QUIZ_DRAFT",
+            target_entity="lesson_quiz",
+            target_id=lesson.id,
+            details=(
+                f"MCP upserted lesson quiz '{quiz.title}' "
+                f"(required={quiz.is_required}, {len(data.questions)} questions) "
+                f"for lesson {lesson.id} in draft course {course.id} (token={token.token_prefix})"
+            ),
+        )
+    )
+    db.commit()
+    return {
+        "quiz_id": quiz.id,
+        "lesson_id": lesson.id,
+        "course_id": course.id,
+        "title": quiz.title,
+        "passing_percentage": quiz.passing_percentage,
+        "is_required": bool(quiz.is_required),
+        "questions_count": len(data.questions),
+        "course_is_published": False,
+        "status": "draft",
+        "review_path": f"/admin/courses/{course.id}/edit",
+        "message": "下書きコースの単元に確認テストを設定しました。",
     }

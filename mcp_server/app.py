@@ -4,7 +4,7 @@
 - トランスポート: Streamable HTTP (stateless_http=True, path="/mcp")
 - 認証: Personal Access Token (Authorization: Bearer currere_pat_...)
 - 公開安全ガード:
-  - 検索・参照 (8ツール) + 下書き作成/更新 (7ツール) の計 15 ツールのみ提供。
+  - 検索・参照 (8ツール) + 下書き作成/更新 (8ツール) の計 16 ツールのみ提供。
   - 本公開ツール・削除ツールは一切登録しない。
   - すべての書き込みは Currere バックエンド API 側でも下書き強制（is_published=False / is_public=False）で二重ロック。
 """
@@ -254,7 +254,7 @@ async def list_my_drafts() -> Any:
     return await _call_backend("GET", "/api/mcp/tools/my-drafts")
 
 
-# --- 2. 下書き作成・更新系（7ツール：すべて非公開強制・本公開不可） ---
+# --- 2. 下書き作成・更新系（8ツール：すべて非公開強制・本公開不可） ---
 
 @mcp.tool()
 async def create_article_draft(
@@ -402,13 +402,34 @@ async def upsert_quiz_for_course_draft(
     questions: List[Dict[str, Any]],
     passing_percentage: int = 80,
 ) -> Any:
-    """自分が作成した下書きコースに修了クイズを設定・更新します。questions は question_text, explanation(任意), choices([{choice_text, is_correct}]) を指定します。"""
+    """自分が作成した下書きコースに修了クイズを設定・更新します。questions は question_text, question_type("single"|"multiple", 既定"single"), explanation(任意), choices([{choice_text, is_correct}]) を指定します。"""
     return await _call_backend(
         "PUT",
         f"/api/mcp/tools/courses/{course_id}/quiz/draft",
         json_body={
             "title": title,
             "passing_percentage": passing_percentage,
+            "questions": questions,
+        },
+    )
+
+
+@mcp.tool()
+async def upsert_lesson_quiz_draft(
+    lesson_id: int,
+    title: str,
+    questions: List[Dict[str, Any]],
+    passing_percentage: int = 80,
+    is_required: bool = True,
+) -> Any:
+    """自分が作成した下書きコース配下の単元に確認テストを設定・更新します（公開済み・アーカイブ済み・他者コースには設定不可）。questions は question_text, question_type("single"|"multiple", 既定"single"), explanation(任意), choices([{choice_text, is_correct}]) を指定します。"""
+    return await _call_backend(
+        "PUT",
+        f"/api/mcp/tools/lessons/{lesson_id}/quiz/draft",
+        json_body={
+            "title": title,
+            "passing_percentage": passing_percentage,
+            "is_required": is_required,
             "questions": questions,
         },
     )

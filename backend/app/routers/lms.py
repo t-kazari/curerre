@@ -62,6 +62,35 @@ def complete_lesson(
         raise HTTPException(status_code=404, detail=str(e))
 
 
+@router.get("/api/lessons/{lesson_id}/quiz", response_model=schemas.LessonQuizResponse)
+def get_lesson_quiz(
+    lesson_id: int,
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """単元の確認テスト設問・選択肢を取得（正解は非開示）"""
+    quiz = lms_service.get_lesson_quiz(db, lesson_id=lesson_id)
+    if not quiz:
+        raise HTTPException(status_code=404, detail="この単元には確認テストが存在しません")
+    return quiz
+
+
+@router.post("/api/lessons/{lesson_id}/quiz/submit", response_model=schemas.LessonQuizSubmissionResponse)
+def submit_lesson_quiz(
+    lesson_id: int,
+    submission: schemas.QuizSubmissionRequest,
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """単元確認テストの解答を送信し、自動採点・履歴保存・合格時の自動完了を実行"""
+    try:
+        return lms_service.submit_lesson_quiz(
+            db, user_id=current_user.id, lesson_id=lesson_id, submission=submission
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
 @router.get("/api/courses/{course_id}/quiz", response_model=schemas.CourseQuizResponse)
 def get_course_quiz(
     course_id: int,

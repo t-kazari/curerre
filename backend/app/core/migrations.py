@@ -52,6 +52,9 @@ def run_schema_migrations(target_engine=None):
             ("endorsed_at", dt_type),
             ("endorsement_note", "TEXT"),
         ],
+        "quiz_question": [
+            ("question_type", "VARCHAR(20) NOT NULL DEFAULT 'single'"),
+        ],
     }
 
     added_onboarding_status = False
@@ -75,6 +78,10 @@ def run_schema_migrations(target_engine=None):
         if "project_skill" in existing_tables:
             conn.execute(text("UPDATE project_skill SET required_level = 1 WHERE required_level IS NULL"))
             conn.execute(text(f"UPDATE project_skill SET is_mandatory = {bool_true} WHERE is_mandatory IS NULL"))
+
+        # quiz_question.question_type の NULL 補正（SQLite/PG両対応・冪等）
+        if "quiz_question" in existing_tables:
+            conn.execute(text("UPDATE quiz_question SET question_type = 'single' WHERE question_type IS NULL"))
 
         # 本番・既存ユーザー保護の1回限りバックフィル（onboarding_status 列を新設したタイミングのみ）
         if added_onboarding_status and "app_user" in existing_tables:

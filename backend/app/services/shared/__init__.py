@@ -32,6 +32,11 @@ from .permissions import (
     is_recursive_supervisor,
     resolve_viewer_user,
 )
+from .quiz import (
+    build_lesson_quiz_summary_map,
+    evaluate_quiz_submission,
+    validate_quiz_payload,
+)
 
 __all__ = [
     "PROJECT_MANAGER_ROLES",
@@ -44,6 +49,7 @@ __all__ = [
     "_serialize_phases",
     "_validate_date_range",
     "award_badge",
+    "build_lesson_quiz_summary_map",
     "calculate_age",
     "calculate_months_inclusive",
     "can_review_skill_endorsement",
@@ -54,6 +60,7 @@ __all__ = [
     "check_cms_permission",
     "check_growth_view_permission",
     "create_notification",
+    "evaluate_quiz_submission",
     "format_duration_ja",
     "get_all_subordinate_ids",
     "get_all_supervisor_ids",
@@ -64,4 +71,5 @@ __all__ = [
     "record_audit_log",
     "resolve_viewer_user",
     "serialize_tags_list",
+    "validate_quiz_payload",
 ]

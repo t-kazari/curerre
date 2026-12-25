@@ -30,6 +30,7 @@ EXPECTED_TOOLS = {
     "create_course_draft",
     "add_lesson_to_course_draft",
     "upsert_quiz_for_course_draft",
+    "upsert_lesson_quiz_draft",
 }
 
 
@@ -79,6 +80,22 @@ class MockBackendTransport(httpx.AsyncBaseTransport):
                     "status": "draft",
                 },
             )
+        if request.url.path == "/api/mcp/tools/lessons/42/quiz/draft" and request.method == "PUT":
+            payload = json.loads(body_text)
+            return httpx.Response(
+                200,
+                json={
+                    "quiz_id": 77,
+                    "lesson_id": 42,
+                    "course_id": 10,
+                    "title": payload["title"],
+                    "passing_percentage": payload["passing_percentage"],
+                    "is_required": payload["is_required"],
+                    "questions_count": len(payload["questions"]),
+                    "course_is_published": False,
+                    "status": "draft",
+                },
+            )
         return httpx.Response(404, json={"detail": "not found"})
 
 
@@ -94,11 +111,11 @@ def _parse_mcp_json_response(res: httpx.Response) -> dict:
 
 @pytest.mark.anyio
 async def test_mcp_tools_registry_and_publish_guard():
-    """15ツールのみ登録され、公開/削除ツールや is_published/is_public 引数が存在しないこと"""
+    """16ツールのみ登録され、公開/削除ツールや is_published/is_public 引数が存在しないこと"""
     tools = await mcp_app_module.mcp.list_tools()
     tool_names = {t.name for t in tools}
     assert tool_names == EXPECTED_TOOLS
-    assert len(tool_names) == 15
+    assert len(tool_names) == 16
 
     for t in tools:
         lower_name = t.name.lower()
@@ -228,5 +245,48 @@ def test_streamable_http_tools_list_and_draft_creation():
             assert len(draft_reqs) == 1
             assert draft_reqs[0]["auth"] == f"Bearer {valid_token}"
             assert "is_published" not in draft_reqs[0]["body"]
+
+            # 4. upsert_lesson_quiz_draft 呼び出し（複数選択・is_required=True）
+            lq_res = client.post(
+                "/mcp",
+                headers=mcp_headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "upsert_lesson_quiz_draft",
+                        "arguments": {
+                            "lesson_id": 42,
+                            "title": "単元確認テスト",
+                            "passing_percentage": 80,
+                            "is_required": True,
+                            "questions": [
+                                {
+                                    "question_text": "複数選択の設問",
+                                    "question_type": "multiple",
+                                    "choices": [
+                                        {"choice_text": "A", "is_correct": True},
+                                        {"choice_text": "B", "is_correct": True},
+                                        {"choice_text": "C", "is_correct": False},
+                                    ],
+                                }
+                            ],
+                        },
+                    },
+                },
+            )
+            assert lq_res.status_code == 200
+            lq_json = _parse_mcp_json_response(lq_res)
+            assert not lq_json["result"].get("isError", False)
+
+            lq_reqs = [
+                r for r in mock_transport.captured_requests
+                if r["path"] == "/api/mcp/tools/lessons/42/quiz/draft"
+            ]
+            assert len(lq_reqs) == 1
+            assert lq_reqs[0]["method"] == "PUT"
+            assert lq_reqs[0]["body"]["is_required"] is True
+            assert lq_reqs[0]["body"]["questions"][0]["question_type"] == "multiple"
     finally:
         mcp_app_module._test_backend_transport = None

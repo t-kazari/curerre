@@ -15,7 +15,7 @@ import sys
 from datetime import date, datetime
 from sqlalchemy import Boolean, Date, DateTime, MetaData, create_engine, func, select, text
 
-# 外部キー制約の依存順に並べた全49テーブルリスト (models.py と完全一致)
+# 外部キー制約の依存順に並べた全53テーブルリスト (models.py と完全一致)
 TABLE_ORDER = [
     "job_type",
     "department",
@@ -38,6 +38,10 @@ TABLE_ORDER = [
     "course",
     "learning_track_course",
     "lesson",
+    "lesson_quiz",
+    "lesson_quiz_question",
+    "lesson_quiz_choice",
+    "user_lesson_quiz_attempt",
     "course_quiz",
     "quiz_question",
     "quiz_choice",
@@ -86,6 +90,8 @@ def _convert_row_for_postgres(row_dict: dict, pg_table) -> dict:
         "is_active": True,
         "required_level": 1,
         "is_mandatory": True,
+        "question_type": "single",
+        "is_required": True,
     }
     converted = {}
     for col in pg_table.columns:
