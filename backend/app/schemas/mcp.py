@@ -135,3 +135,21 @@ class McpLessonQuizDraftUpsert(BaseModel):
     passing_percentage: int = 80
     is_required: bool = True
     questions: List[QuizQuestionAdmin] = []
+
+
+class McpTrackDraftCreate(BaseModel):
+    title: str
+    description: Optional[str] = None
+    icon_name: str = "code"
+    target_job_type_id: Optional[int] = None
+    sort_order: int = 0
+    course_ids: Optional[List[int]] = None
+
+
+class McpTrackDraftUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    icon_name: Optional[str] = None
+    target_job_type_id: Optional[int] = None
+    sort_order: Optional[int] = None
+    course_ids: Optional[List[int]] = None

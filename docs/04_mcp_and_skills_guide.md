@@ -6,7 +6,7 @@
 ## 目次
 1. [概要とアーキテクチャ（公開安全ガードの仕組み）](#1-概要とアーキテクチャ公開安全ガードの仕組み)
 2. [クイックセットアップ（30秒接続手順）](#2-クイックセットアップ30秒接続手順)
-3. [全 16 MCP ツールリファレンス](#3-全-16-mcp-ツールリファレンス)
+3. [全 18 MCP ツールリファレンス](#3-全-18-mcp-ツールリファレンス)
 4. [承認レビュー・公開運用フロー（/admin/reviews）](#4-承認レビュー公開運用フローadminreviews)
 5. [公式スキル `currere-mcp-authoring` の活用と社内展開](#5-公式スキル-currere-mcp-authoring-の活用と社内展開)
 6. [セキュリティ・トラブルシューティング（FAQ）](#6-セキュリティトラブルシューティングfaq)
@@ -47,11 +47,11 @@ sequenceDiagram
 
 ### 公開安全ガード（3つの鉄壁ルール）
 1. **MCP サーバ側に公開・削除ツールが存在しない**  
-   `currere-mcp` には検索・参照系 8 ツールと下書き作成/更新系 8 ツールの計 16 ツールのみを登録しています。本公開ツールや削除ツールは定義自体が存在しません。
+   `currere-mcp` には検索・参照系 8 ツールと下書き作成/更新系 10 ツールの計 18 ツールのみを登録しています。本公開ツールや削除ツールは定義自体が存在しません。
 2. **バックエンド API 側でもハードコードで非公開強制**  
    万が一クライアントや経路が変わっても、`/api/mcp/tools/*` の登録・更新処理はコード上で `is_published = False` / `is_public = False` を強制します。
 3. **公開済みコンテンツ・他者の下書きは編集不可（403 遮断）**  
-   たとえ管理者（`admin`）が発行した PAT であっても、MCP 経由では「他人が作成した下書き」や「すでに公開済みの記事・スニペット・コース」を更新することはできません。
+   たとえ管理者（`admin`）が発行した PAT であっても、MCP 経由では「他人が作成した下書き」や「すでに公開済みの記事・スニペット・コース・トラック」を更新することはできません。
 
 ---
 
@@ -113,7 +113,7 @@ claude mcp add --transport http currere "https://currere-mcp-<PROJECT_HASH>.run.
 
 ---
 
-## 3. 全 16 MCP ツールリファレンス
+## 3. 全 18 MCP ツールリファレンス
 
 ### 3-1. 検索・参照系（8ツール：読み取り専用・全ロール利用可）
 
@@ -126,9 +126,9 @@ claude mcp add --transport http currere "https://currere-mcp-<PROJECT_HASH>.run.
 | `get_snippet` | `snippet_id` (int) | コードスニペットのコード全文を取得。公開済み、または本人の非公開スニペットのみ閲覧可（他者非公開は 403）。 |
 | `search_courses` | `query` (str\|None), `skill_id` (int\|None), `limit` (int=10, 最大50) | 公開中のラーニングトラック（`tracks`）および公開学習コース一覧を検索。`track_id` の特定にも使用。 |
 | `get_course_detail` | `course_id` (int) | コースの単元一覧（確認テスト有無・必須/任意・設問数）・修了クイズ概要を取得。公開コース、または本人の下書きコースのみ閲覧可（自分の下書き時のみ修了クイズ・単元確認テストの設問・正解も返却）。 |
-| `list_my_drafts` | なし | 認証中ユーザー本人が作成した未公開下書き（技術記事・コードスニペット・学習コース）の一覧を取得。 |
+| `list_my_drafts` | なし | 認証中ユーザー本人が作成した未公開下書き（技術記事・コードスニペット・学習コース）の一覧を取得。`manager` / `admin` の場合は未公開ラーニングトラック一覧（`tracks`）も返却。 |
 
-### 3-2. 下書き作成・更新系（8ツール：強制非公開・公開不可）
+### 3-2. 下書き作成・更新系（10ツール：強制非公開・公開不可）
 
 | ツール名 | 必要権限 | 主な引数（型 / 既定値） | 安全ガード・制約 |
 |---|---|---|---|
@@ -140,6 +140,8 @@ claude mcp add --transport http currere "https://currere-mcp-<PROJECT_HASH>.run.
 | `add_lesson_to_course_draft` | 本人＋CMS権限 | `course_id`, `title`, `content_body`, `content_type` (`markdown`/`video`/`slide`), `media_url`, `sort_order` | 本人の未公開・非アーカイブコースのみ単元を追加可。 |
 | `upsert_quiz_for_course_draft` | 本人＋CMS権限 | `course_id`, `title`, `questions` (List[dict]), `passing_percentage` (既定80) | 本人の未公開・非アーカイブコースの修了クイズを設定・置換更新（`question_type: "single"\|"multiple"` 対応。設問1問以上・選択肢2つ以上・単一は正解1件・複数は正解1件以上）。 |
 | `upsert_lesson_quiz_draft` | 本人＋CMS権限 | `lesson_id`, `title`, `questions` (List[dict]), `passing_percentage` (既定80), `is_required` (既定True) | 本人の未公開・非アーカイブコース配下単元の確認テストを設定・置換更新（`is_required=True` で合格必須 / `False` で任意、単一・複数選択両対応）。 |
+| `create_track_draft` | `manager` / `admin` のみ | `title`, `description`, `icon_name` (既定`"code"`), `target_job_type_id`, `sort_order` (既定0), `course_ids` (List[int]\|None) | `is_published=False` 固定で下書きラーニングトラックを作成。重複タイトル 409、存在しない職種/コース 404、`creator`/`general`/`sales` は 403。確認用パス `/admin/courses?tab=tracks` を返却。 |
+| `update_track_draft` | `manager` / `admin` のみ | `track_id`, `title`, `description`, `icon_name`, `target_job_type_id`, `sort_order`, `course_ids` | 未公開トラックのみ更新可（公開済みトラックは 403 遮断）。`course_ids` 指定時は全存在チェック後に順序付き置換。確認用パス `/admin/courses?tab=tracks` を返却。 |
 
 ---
 
@@ -159,6 +161,10 @@ AI エージェントから保存された下書きは、以下のいずれか�
 3. コードスニペットは画面内でコード全文を開いて即座にインスペクション可能です。
 4. 内容に問題がなければ **「承認して公開」** をクリックします。確認ダイアログ承認後に公開ステータスへ切り替わり、**作成者本人へアプリ内通知（`UserNotification`）が自動送信** されます。
 
+### ルート C：ラーニングトラック下書きの確認・公開（`manager` / `admin`）
+1. 下書き保存時の戻り値に案内される **「管理」** ➔ **「学習コース管理」** ➔ **トラック管理タブ**（`/admin/courses?tab=tracks`）を開きます。
+2. 配下コースの順序・対象職種・説明文・アイコンを確認し、問題なければ公開状態へ切り替えます。
+
 ---
 
 ## 5. 公式スキル `currere-mcp-authoring` の活用と社内展開
@@ -171,7 +177,7 @@ AI エージェントから保存された下書きは、以下のいずれか�
 ├── SKILL.md                      # 絶対順守ルール（公開安全ガード・送信前サニタイズ）・用途別ワークフロー
 └── references/
     ├── templates.md              # 記事・スニペット・クイズ構造の標準テンプレート＆機密置換ルール
-    └── tools-reference.md        # 全 16 MCP ツールの引数・制約クイックリファレンス
+    └── tools-reference.md        # 全 18 MCP ツールの引数・制約クイックリファレンス
 ```
 
 ### よくある自然言語プロンプト例
@@ -202,6 +208,7 @@ AI エージェントから保存された下書きは、以下のいずれか�
 #### Q2. `403 Forbidden` で更新やコース作成が拒否されました
 * **ケース1（記事・スニペットの更新失敗）**: すでに公開済みのコンテンツ、または他者が作成した下書きを更新しようとしています。MCP 経由で更新できるのは「**本人の未公開下書きのみ**」です。Web 画面から編集するか、新しい下書きとして作成してください。
 * **ケース2（コース・単元・クイズの作成失敗）**: コース作成系 4 ツールは `creator` / `manager` / `admin` または社内メンター（`is_mentor=True`）権限が必要です。一般社員・営業担当の方は技術記事またはコードスニペットの下書き作成をご利用ください。
+* **ケース3（トラックの作成・更新失敗）**: トラック作成・更新系 2 ツールは `manager` / `admin` 権限が必要です。また、公開済みトラックは MCP からは更新できません（`/admin/courses?tab=tracks` から編集してください）。
 
 #### Q3. PAT を誤ってチャットや画面共有に出してしまいました
 * 直ちに `/settings/mcp` 画面のトークン一覧から該当トークンの **「失効」** ボタンをクリックしてください。バックエンドが即座に `revoked_at` を記録し、ミリ秒単位でその PAT による接続を遮断します。

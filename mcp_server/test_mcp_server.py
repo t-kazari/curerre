@@ -31,6 +31,8 @@ EXPECTED_TOOLS = {
     "add_lesson_to_course_draft",
     "upsert_quiz_for_course_draft",
     "upsert_lesson_quiz_draft",
+    "create_track_draft",
+    "update_track_draft",
 }
 
 
@@ -96,6 +98,21 @@ class MockBackendTransport(httpx.AsyncBaseTransport):
                     "status": "draft",
                 },
             )
+        if request.url.path == "/api/mcp/tools/tracks/draft" and request.method == "POST":
+            payload = json.loads(body_text)
+            return httpx.Response(
+                200,
+                json={
+                    "id": 55,
+                    "title": payload["title"],
+                    "icon_name": payload.get("icon_name", "code"),
+                    "is_published": False,
+                    "status": "draft",
+                    "courses_count": len(payload.get("course_ids") or []),
+                    "course_ids": payload.get("course_ids") or [],
+                    "review_path": "/admin/courses?tab=tracks",
+                },
+            )
         return httpx.Response(404, json={"detail": "not found"})
 
 
@@ -111,11 +128,11 @@ def _parse_mcp_json_response(res: httpx.Response) -> dict:
 
 @pytest.mark.anyio
 async def test_mcp_tools_registry_and_publish_guard():
-    """16ツールのみ登録され、公開/削除ツールや is_published/is_public 引数が存在しないこと"""
+    """18ツールのみ登録され、公開/削除ツールや is_published/is_public 引数が存在しないこと"""
     tools = await mcp_app_module.mcp.list_tools()
     tool_names = {t.name for t in tools}
     assert tool_names == EXPECTED_TOOLS
-    assert len(tool_names) == 16
+    assert len(tool_names) == 18
 
     for t in tools:
         lower_name = t.name.lower()
@@ -288,5 +305,39 @@ def test_streamable_http_tools_list_and_draft_creation():
             assert lq_reqs[0]["method"] == "PUT"
             assert lq_reqs[0]["body"]["is_required"] is True
             assert lq_reqs[0]["body"]["questions"][0]["question_type"] == "multiple"
+
+            # 5. create_track_draft 呼び出し
+            tr_res = client.post(
+                "/mcp",
+                headers=mcp_headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 5,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "create_track_draft",
+                        "arguments": {
+                            "title": "MCPテスト下書きトラック",
+                            "description": "Cloud Run 実践ロードマップ",
+                            "icon_name": "cloud",
+                            "sort_order": 3,
+                            "course_ids": [10, 20],
+                        },
+                    },
+                },
+            )
+            assert tr_res.status_code == 200
+            tr_json = _parse_mcp_json_response(tr_res)
+            assert not tr_json["result"].get("isError", False)
+
+            tr_reqs = [
+                r for r in mock_transport.captured_requests
+                if r["path"] == "/api/mcp/tools/tracks/draft"
+            ]
+            assert len(tr_reqs) == 1
+            assert tr_reqs[0]["method"] == "POST"
+            assert tr_reqs[0]["body"]["title"] == "MCPテスト下書きトラック"
+            assert tr_reqs[0]["body"]["course_ids"] == [10, 20]
+            assert "is_published" not in tr_reqs[0]["body"]
     finally:
         mcp_app_module._test_backend_transport = None

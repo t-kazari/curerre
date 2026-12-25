@@ -7,19 +7,24 @@ import {
   Briefcase,
   Compass,
   Edit3,
+  Eye,
+  EyeOff,
   ListOrdered,
+  Loader2,
   Plus,
   Trash2,
 } from "lucide-react";
 import { Badge, Button, Card, DynamicIcon, EmptyState } from "@/components/ui";
 import type { AdminLearningTrackItem } from "@/lib/api";
 
-interface TracksPanelProps {
+export interface TracksPanelProps {
   tracks: AdminLearningTrackItem[];
   onCreate: () => void;
   onEdit: (track: AdminLearningTrackItem) => void;
   onEditCourses: (track: AdminLearningTrackItem) => void;
   onDelete: (track: AdminLearningTrackItem) => void;
+  onTogglePublish?: (track: AdminLearningTrackItem) => void;
+  togglingTrackId?: number | null;
 }
 
 export function TracksPanel({
@@ -28,6 +33,8 @@ export function TracksPanel({
   onEdit,
   onEditCourses,
   onDelete,
+  onTogglePublish,
+  togglingTrackId = null,
 }: TracksPanelProps) {
   return (
     <div className="space-y-4">
@@ -114,6 +121,27 @@ export function TracksPanel({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {onTogglePublish && (
+                      <button
+                        type="button"
+                        onClick={() => onTogglePublish(track)}
+                        disabled={togglingTrackId === track.id}
+                        className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-xs ${
+                          track.is_published
+                            ? "bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70"
+                            : "bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70"
+                        }`}
+                      >
+                        {togglingTrackId === track.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : track.is_published ? (
+                          <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>{track.is_published ? "非公開にする" : "公開する"}</span>
+                      </button>
+                    )}
                     <Button
                       variant="secondary"
                       size="sm"

@@ -1,12 +1,16 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
 import { RoleGuard } from "@/components/shared/RoleGuard";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Badge, ConfirmDialog, LoadingState, Tabs, type TabItem } from "@/components/ui";
+import {
+  CourseTracksTab,
+  useCourseTracks,
+} from "@/features/course-tracks";
 import {
   ROLE_GROUPS,
   canAuthorCourses,
@@ -31,6 +35,7 @@ import {
   Plus,
   Search,
   BookOpen,
+  Compass,
   CheckCircle2,
   AlertCircle,
   Award,
@@ -48,10 +53,47 @@ import {
   Info,
 } from "lucide-react";
 
-export default function AdminCoursesPage() {
+type AdminCoursesTab = "courses" | "tracks";
+
+function AdminCoursesContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { currentUser } = useCurrentUser();
   const { showToast } = useToast();
+
+  const canManageTracks = isManagerOrAdmin(currentUser);
+  const requestedTab: AdminCoursesTab =
+    searchParams.get("tab") === "tracks" ? "tracks" : "courses";
+  const [activeTab, setActiveTab] = useState<AdminCoursesTab>(requestedTab);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setActiveTab(requestedTab);
+    });
+    return () => {
+      active = false;
+    };
+  }, [requestedTab]);
+
+  const effectiveTab: AdminCoursesTab = canManageTracks ? activeTab : "courses";
+
+  const handleTabChange = useCallback((nextTab: AdminCoursesTab) => {
+    setActiveTab(nextTab);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (nextTab === "tracks") {
+        url.searchParams.set("tab", "tracks");
+      } else {
+        url.searchParams.delete("tab");
+      }
+      window.history.replaceState(
+        null,
+        "",
+        `${url.pathname}${url.search}${url.hash}`
+      );
+    }
+  }, []);
 
   const [dashboard, setDashboard] = useState<CmsDashboardResponse | null>(null);
   const [categories, setCategories] = useState<SkillCategory[]>([]);
@@ -98,6 +140,25 @@ export default function AdminCoursesPage() {
       setLoading(false);
     }
   }, [currentUser, isAuthorized]);
+
+  const refreshCourseContext = useCallback(async () => {
+    if (!currentUser || !isAuthorized) return;
+    try {
+      const [dashData, trackData] = await Promise.all([
+        fetchCmsDashboard(currentUser.id),
+        fetchCmsTracks(currentUser.id),
+      ]);
+      setDashboard(dashData);
+      setTracks(trackData);
+    } catch (err: unknown) {
+      console.error(err);
+    }
+  }, [currentUser, isAuthorized]);
+
+  const courseTracks = useCourseTracks({
+    enabled: Boolean(currentUser && canManageTracks),
+    onTracksChanged: refreshCourseContext,
+  });
 
   useEffect(() => {
     let active = true;
@@ -228,6 +289,21 @@ export default function AdminCoursesPage() {
     return true;
   });
 
+  const tabItems: TabItem<AdminCoursesTab>[] = [
+    {
+      id: "courses",
+      label: "コース一覧",
+      icon: <BookOpen className="w-3.5 h-3.5" />,
+      count: dashboard?.courses.length ?? 0,
+    },
+    {
+      id: "tracks",
+      label: "ラーニングトラック管理",
+      icon: <Compass className="w-3.5 h-3.5" />,
+      count: courseTracks.tracks.length,
+    },
+  ];
+
   return (
     <RoleGuard
       allow={ROLE_GROUPS.COURSE_AUTHORS}
@@ -237,29 +313,69 @@ export default function AdminCoursesPage() {
     >
       <div className="min-h-screen bg-slate-50/50 dark:bg-[#0b0f17] py-8 px-4 sm:px-6 lg:px-8">
 
-      <div className="max-w-7xl mx-auto space-y-8">
+      <div className="max-w-7xl mx-auto space-y-6">
         {/* ヘッダーエリア */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#121824] p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-600 tracking-wider uppercase mb-1">
+            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400 tracking-wider uppercase mb-1">
               <Layers className="w-4 h-4" />
               <span>Currere Curriculum Management System</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
               コース・カリキュラム管理 (CMS)
             </h1>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               自律学習教材の執筆、理解度チェッククイズ、認定バッジのオーサリングと公開ステータスを一元管理します。
             </p>
           </div>
           <button
-            onClick={openCreateModal}
+            type="button"
+            onClick={
+              effectiveTab === "tracks"
+                ? courseTracks.openCreateTrack
+                : openCreateModal
+            }
             className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-3 px-5 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
           >
             <Plus className="w-5 h-5" />
-            <span>新規コース作成</span>
+            <span>
+              {effectiveTab === "tracks"
+                ? "新規トラック作成"
+                : "新規コース作成"}
+            </span>
           </button>
         </div>
+
+        {/* タブ切替（管理職・管理者のみ） */}
+        {canManageTracks && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Tabs
+              items={tabItems}
+              value={effectiveTab}
+              onChange={handleTabChange}
+            />
+            {courseTracks.unpublishedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => handleTabChange("tracks")}
+                className="inline-flex items-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-500/40 rounded-lg"
+                title="非公開のラーニングトラックを確認する"
+              >
+                <Badge variant="warning" size="sm" dot>
+                  非公開トラック {courseTracks.unpublishedCount} 件
+                </Badge>
+              </button>
+            )}
+          </div>
+        )}
+
+        {effectiveTab === "tracks" && canManageTracks ? (
+          <CourseTracksTab
+            vm={courseTracks}
+            allCourses={dashboard?.courses || []}
+          />
+        ) : (
+        <div className="space-y-6">
 
         {/* KPI サマリーカード（4連） */}
         {dashboard && (
@@ -368,9 +484,9 @@ export default function AdminCoursesPage() {
           </div>
         ) : filteredCourses.length === 0 ? (
           <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
-            <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+            <BookOpen className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
             <h3 className="text-base font-bold text-slate-800 dark:text-slate-200 mb-1">対象のコースが見つかりません</h3>
-            <p className="text-xs text-slate-500 mb-4">検索条件を変更するか、新しいコースを作成してください。</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">検索条件を変更するか、新しいコースを作成してください。</p>
             <button
               onClick={openCreateModal}
               className="inline-flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-indigo-700 transition cursor-pointer"
@@ -380,7 +496,7 @@ export default function AdminCoursesPage() {
           </div>
         ) : (
           <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredCourses.map((course) => {
                 const isExpanded = expandedCourseIds.includes(course.id);
                 const canEdit = canEditCourse(course);
@@ -508,7 +624,7 @@ export default function AdminCoursesPage() {
                             <button
                               type="button"
                               onClick={(e) => handleTogglePublish(course.id, e)}
-                              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 ${
+                              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900 ${
                                 course.is_published ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-700"
                               }`}
                             >
@@ -592,20 +708,22 @@ export default function AdminCoursesPage() {
             </div>
           </div>
         )}
+        </div>
+        )}
       </div>
 
       {/* 新規コース作成モーダル */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-[#161d2d] rounded-3xl max-w-lg w-full p-7 shadow-2xl border border-slate-100 dark:border-slate-800 space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-2.5 text-indigo-600 font-bold text-lg">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div className="flex items-center gap-2.5 text-indigo-600 dark:text-indigo-400 font-bold text-lg">
                 <Plus className="w-5 h-5" />
                 <span>新規学習コース作成</span>
               </div>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -746,5 +864,21 @@ export default function AdminCoursesPage() {
       />
       </div>
     </RoleGuard>
+  );
+}
+
+export default function AdminCoursesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-50/50 dark:bg-[#0b0f17] py-12 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-7xl mx-auto">
+            <LoadingState message="読み込み中..." />
+          </div>
+        </div>
+      }
+    >
+      <AdminCoursesContent />
+    </Suspense>
   );
 }

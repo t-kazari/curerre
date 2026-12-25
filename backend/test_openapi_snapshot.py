@@ -1,5 +1,5 @@
 """
-OpenAPI ルート / MCP 16ルート / SQLAlchemy 53テーブル スナップショット回帰テスト（BE-0）
+OpenAPI ルート / MCP 19ルート / SQLAlchemy 53テーブル スナップショット回帰テスト（BE-0）
 リファクタリング前後で公開 API 契約・DB スキーマ・後方互換エクスポートが一切壊れていないことを保証する。
 """
 
@@ -140,6 +140,8 @@ EXPECTED_OPENAPI_OPERATIONS = {
     ("POST", "/api/mcp/tools/snippets/draft"),
     ("GET", "/api/mcp/tools/snippets/{snippet_id}"),
     ("PUT", "/api/mcp/tools/snippets/{snippet_id}/draft"),
+    ("POST", "/api/mcp/tools/tracks/draft"),
+    ("PUT", "/api/mcp/tools/tracks/{track_id}/draft"),
     ("GET", "/api/mcp/tools/verify"),
     ("POST", "/api/mentors/gratitude"),
     ("GET", "/api/notifications"),
@@ -216,9 +218,9 @@ def _collect_openapi_operations() -> set[tuple[str, str]]:
 
 
 def test_openapi_routes_and_methods_snapshot():
-    """全HTTPルート（189オペレーション）がスナップショットと完全一致すること"""
+    """全HTTPルート（191オペレーション）がスナップショットと完全一致すること"""
     actual_ops = _collect_openapi_operations()
-    assert len(EXPECTED_OPENAPI_OPERATIONS) == 189
+    assert len(EXPECTED_OPENAPI_OPERATIONS) == 191
     assert actual_ops == EXPECTED_OPENAPI_OPERATIONS, (
         f"OpenAPI差分検出: missing={EXPECTED_OPENAPI_OPERATIONS - actual_ops}, "
         f"unexpected={actual_ops - EXPECTED_OPENAPI_OPERATIONS}"
@@ -226,11 +228,11 @@ def test_openapi_routes_and_methods_snapshot():
 
 
 def test_mcp_tool_routes_snapshot():
-    """currere-mcp 用の 17 ルートが完全一致し、公開・削除ルートが混入していないこと"""
+    """currere-mcp 用の 19 ルートが完全一致し、公開・削除ルートが混入していないこと"""
     actual_mcp_ops = {
         op for op in _collect_openapi_operations() if op[1].startswith("/api/mcp/tools/")
     }
-    assert len(EXPECTED_MCP_TOOL_OPERATIONS) == 17
+    assert len(EXPECTED_MCP_TOOL_OPERATIONS) == 19
     assert actual_mcp_ops == EXPECTED_MCP_TOOL_OPERATIONS
     for method, path in actual_mcp_ops:
         assert method != "DELETE"
@@ -270,7 +272,7 @@ def test_backward_compatible_exports():
     assert hasattr(models, "MasterOption")
 
     # schemas パッケージからの代表クラス・エイリアス・定数確認
-    assert len(schemas.__all__) == 242
+    assert len(schemas.__all__) == 244
     assert hasattr(schemas, "UserPublicProfile")
     assert schemas.SkillResponse is schemas.SkillBase
     assert schemas.SkillItemResponse is schemas.SkillItemBase

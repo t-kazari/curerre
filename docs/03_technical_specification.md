@@ -35,7 +35,7 @@ flowchart TB
 
         subgraph McpService ["Cloud Run: currere-mcp"]
             FastMcpApp["FastMCP 4.2.7 Server<br/>(Streamable HTTP / Port 8001)"]
-            PatGuard["PatAuthMiddleware +<br/>公開安全ガード (16 Tools Only)"]
+            PatGuard["PatAuthMiddleware +<br/>公開安全ガード (18 Tools Only)"]
         end
 
         subgraph BackendService ["Cloud Run: currere-backend"]
@@ -99,7 +99,7 @@ flowchart TB
 | `components/ui/` | 汎用UIプリミティブ（`Button`, `Modal`, `ConfirmDialog`, `Tabs`, `LoadingState`, `EmptyState`, `PageHeader`, `RoleBadge`, `Card`, `Badge` 等） |
 | `components/shared/` | `RoleGuard.tsx`, `MarkdownRenderer.tsx`, `MarkdownEditor.tsx`（Paste/Drop画像アップロード共通化） |
 | `components/layout/` & `Navbar.tsx` | `navItems.ts`（`xl:` レスポンシブ＋`shortLabel`）, `DesktopNav.tsx`, `MobileDrawer.tsx`, `UserMenu.tsx`, `OnboardingHeader.tsx` |
-| `features/` (12ドメイン) | `admin-audit`, `admin-masters`, `admin-skills`, `admin-users`, `analytics`, `article-detail`, `course-editor`, `events`, `growth`, `knowledge`, `projects`, `talent`（各 `hooks/` + `components/` + 薄い `app/*/page.tsx`） |
+| `features/` (13ドメイン) | `admin-audit`, `admin-masters`, `admin-skills`, `admin-users`, `analytics`, `article-detail`, `course-editor`, `course-tracks`, `events`, `growth`, `knowledge`, `projects`, `talent`（各 `hooks/` + `components/` + 薄い `app/*/page.tsx`） |
 
 #### (3) 新機能を追加する際の標準手順
 * **Backend**: `models/<domain>.py` → `schemas/<domain>.py` → `services/<domain>.py`（横断処理は `services/shared/` のみ参照）→ `routers/<domain>.py`（`Depends(get_current_user / require_roles)` 使用）→ `routers/__init__.py` 登録 → `test_<domain>_api.py`（`conftest.py` の分離DB使用）。
@@ -211,7 +211,7 @@ flowchart TB
 | **LMS・コースCMS** | `GET /api/tracks`, `GET /api/courses/{id}`, `GET/POST /api/lessons/{id}/quiz*`, `POST /api/lessons/{id}/complete`（必須未合格409）, `POST /api/courses/{id}/quiz/submit`, `/api/cms/courses*` (`DELETE .../quiz`), `GET/PUT/DELETE /api/cms/lessons/{id}/quiz`, `/api/cms/skills*`, `/api/cms/job-types*` | コース受講・単元確認テスト＆修了テスト（単一/複数完全一致採点）・クイズ削除・バッジ付与、CMS管理、スキル定義マスタ管理 |
 | **ナレッジ・勉強会・画像** | `/api/articles*`, `/api/snippets*`, `POST /api/uploads/image`, `GET /uploads/{filename}`, `/api/study-groups*`, `/api/study-events*`, `/api/notifications*`, `/api/bookmarks*` | 技術記事（下書きフィルタ・いいね・ランキング）、コードスニペット、GCS/ローカル画像アップロード＆配信、勉強会・通知・ブックマーク |
 | **PAT管理・承認レビュー** | `GET/POST /api/mcp/tokens`, `DELETE /api/mcp/tokens/{token_id}`, `GET /api/admin/drafts`, `PATCH /api/articles/{id}/publish`, `PATCH /api/snippets/{id}/publish` | PAT一覧・発行・失効、全社未公開下書き（記事/スニペット/コース）取得、記事・スニペット承認公開（作成者へ通知送信） |
-| **MCP専用内部API** | `GET /api/mcp/tools/verify`, `/api/mcp/tools/skills`, `/api/mcp/tools/articles*`, `/api/mcp/tools/snippets*`, `/api/mcp/tools/courses*`, `PUT /api/mcp/tools/lessons/{id}/quiz/draft`, `/api/mcp/tools/my-drafts` | `currere-mcp` からのみ PAT 認証で呼び出す専用API群（17ルート・書き込みは全件非公開ハードコード） |
+| **MCP専用内部API** | `GET /api/mcp/tools/verify`, `/api/mcp/tools/skills`, `/api/mcp/tools/articles*`, `/api/mcp/tools/snippets*`, `/api/mcp/tools/courses*`, `PUT /api/mcp/tools/lessons/{id}/quiz/draft`, `POST /api/mcp/tools/tracks/draft`, `PUT /api/mcp/tools/tracks/{id}/draft`, `/api/mcp/tools/my-drafts` | `currere-mcp` からのみ PAT 認証で呼び出す専用API群（19ルート・書き込みは全件非公開ハードコード） |
 
 ---
 
@@ -254,7 +254,7 @@ flowchart TB
    * 発行上限：1ユーザーにつき有効トークン最大 5 本、有効期限：1〜365日（無期限発行不可）。
    * 保存形式：SHA-256 ハッシュのみ DB 保存（平文は発行レスポンス1回のみ返却）。
 4. **公開安全ガード（二重ロック）**:
-   * `mcp_server/app.py` には全 16 ツールのみを定義し、公開・削除ツールを持たない。
+   * `mcp_server/app.py` には全 18 ツールのみを定義し、公開・削除ツールを持たない。
    * バックエンド `/api/mcp/tools/*` は下書き新規作成時に `is_published=False` / `is_public=False` を強制し、更新時は「本人の未公開レコード」以外は `403 Forbidden` で拒否する。
    * 既存 Web API 側（`GET /api/articles/{id}`, `GET /api/snippets` 等）でも未公開下書きは本人・`manager`・`admin` 以外に露出しない。
 5. **GCS 非公開バケット ＆ Secret Manager**:
@@ -286,7 +286,7 @@ npm run dev
 
 ### 6-2. 自動テスト・ビルド・静的解析コマンド
 ```powershell
-# バックエンド単体・統合テスト (103 tests: OpenAPIスナップショット・RBAC/IDOR・単元確認テスト/複数選択・全API。conftest.py により一時DBへ分離)
+# バックエンド単体・統合テスト (104 tests: OpenAPIスナップショット・RBAC/IDOR・単元確認テスト/複数選択・トラックMCP・全API。conftest.py により一時DBへ分離)
 cd backend
 .\venv\Scripts\python.exe -m pytest -v
 

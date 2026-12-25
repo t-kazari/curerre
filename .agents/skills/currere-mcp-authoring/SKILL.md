@@ -5,18 +5,18 @@ metadata:
 description: >-
   キャリア＆ナレッジハブ -Currere- のリモート MCP サーバ（currere-mcp）を使って、
   社内ナレッジ（技術記事・コードスニペット・学習コース）の検索・要約や、新規・更新の
-  下書き登録（記事・スニペット・コース/単元/確認テスト/修了クイズ）を安全に行うためのスキル。
+  下書き登録（記事・スニペット・コース/単元/確認テスト/修了クイズ・ラーニングトラック）を安全に行うためのスキル。
   ユーザーが「Currereに記事を投稿・下書き保存したい」「スニペットを登録したい」
-  「学習コース案を作りたい」「社内ナレッジを検索して」と依頼したときに必ず使用する。
+  「学習コース案を作りたい」「ラーニングトラック案を作りたい」「社内ナレッジを検索して」と依頼したときに必ず使用する。
 ---
 
 # Currere MCP 活用ガイド（ナレッジ検索 ＆ 下書き作成）
 
-このスキルは、リモート MCP サーバ `currere-mcp` の全 16 ツールを使い、安全かつ統一された品質でナレッジの検索と下書き作成を行うための標準手順を定めます。
+このスキルは、リモート MCP サーバ `currere-mcp` の全 18 ツールを使い、安全かつ統一された品質でナレッジの検索と下書き作成を行うための標準手順を定めます。
 
 詳細リファレンス：
 - 記事・クイズ・サニタイズのテンプレート: [templates.md](./references/templates.md)
-- 全 16 MCP ツールの引数・戻り値仕様: [tools-reference.md](./references/tools-reference.md)
+- 全 18 MCP ツールの引数・戻り値仕様: [tools-reference.md](./references/tools-reference.md)
 
 ---
 
@@ -64,15 +64,23 @@ description: >-
 5. コース末尾の理解度チェック（任意）が必要な場合は `upsert_quiz_for_course_draft(course_id, title, questions, passing_percentage)` を呼ぶ。各設問は `question_type`（`"single"` 単一選択 / `"multiple"` 複数選択、既定 `"single"`）、選択肢 2 つ以上、正解（単一＝ちょうど 1 件・複数＝1 件以上）、`explanation` 解説文付きを推奨（[クイズ構造例](./references/templates.md) 参照）。
 6. 最後に `get_course_detail(course_id)` で単元順序・単元確認テスト・設問数を検算し、`course_id`・`review_path`（`/admin/courses/{id}/edit` および `/admin/reviews`）を報告する。
 
+### E. ラーニングトラック案を下書き作成・更新する（`manager` / `admin` 限定）
+> **前提権限**: トラック作成・更新ツール（`create_track_draft`, `update_track_draft`）は Web 側トラックマスタ管理（`/api/admin/masters/tracks`）と同様に **`manager` / `admin` のみ利用可能** です（`creator` / `general` / `sales` は `403`）。
+
+1. `search_courses` で既存の公開トラックとコース一覧（`course_id`）を確認する。更新時は `list_my_drafts` の `tracks` 配列から未公開トラック `track_id` を確認する（公開済みトラックは MCP から更新不可）。
+2. 新規なら `create_track_draft(title, description, icon_name, target_job_type_id, sort_order, course_ids)`、未公開トラックの修正・順序入れ替えなら `update_track_draft(track_id, ...)` を実行する。`course_ids` を渡すと重複除去の上、指定した順序で配下コースが編成される。
+3. 戻り値の `id`・`courses_count`・`review_path`（`/admin/courses?tab=tracks`）と「下書き（非公開）で保存済み・Web画面で確認後に公開可能」である旨を報告する。
+
 ---
 
 ## 3. 完了報告テンプレート ＆ エラー時案内
 
 - **作成・更新成功時の報告必須項目**:
-  - 作成した種別（下書き記事 / 非公開スニペット / 下書きコース）とタイトル・ID
+  - 作成した種別（下書き記事 / 非公開スニペット / 下書きコース / 下書きトラック）とタイトル・ID
   - 必ず非公開（下書き）状態で保存された旨（MCP からは本公開されないこと）
-  - 確認・承認用パス（例: `/knowledge/articles/{id}`, `/admin/reviews`, `/admin/courses/{id}/edit`）
+  - 確認・承認用パス（例: `/knowledge/articles/{id}`, `/admin/reviews`, `/admin/courses/{id}/edit`, `/admin/courses?tab=tracks`）
 - **認証エラー（401 / トークン未設定・失効・期限切れ）時**:
   - Currere の Web 画面右上メニュー →「**AI連携 (MCP / APIトークン)**」（`/settings/mcp`）で PAT（`currere_pat_...`）を発行し、表示される Antigravity / Claude Code 用設定スニペットを更新するよう案内する。
 - **権限エラー（403）時**:
-  - 公開済み記事/スニペット・他者の下書き・他者のコースは MCP から編集できないため、Web 画面で編集するか、自分の新しい下書きとして作り直す選択肢を提案する。
+  - 公開済み記事/スニペット/トラック・他者の下書き・他者のコースは MCP から編集できないため、Web 画面で編集するか、自分の新しい下書きとして作り直す選択肢を提案する。
+  - トラック作成・更新系で `403` が返った場合は `manager` / `admin` 権限が必要である旨を案内する。

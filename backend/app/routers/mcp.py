@@ -271,6 +271,27 @@ def mcp_tool_upsert_lesson_quiz_draft(
     return mcp_service.mcp_upsert_lesson_quiz_draft(db, user=user, token=token, lesson_id=lesson_id, data=data)
 
 
+@router.post("/api/mcp/tools/tracks/draft")
+def mcp_tool_create_track_draft(
+    data: schemas.McpTrackDraftCreate,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return mcp_service.mcp_create_track_draft(db, user=user, token=token, data=data)
+
+
+@router.put("/api/mcp/tools/tracks/{track_id}/draft")
+def mcp_tool_update_track_draft(
+    track_id: int,
+    data: schemas.McpTrackDraftUpdate,
+    pat_ctx=Depends(auth.get_mcp_pat_context),
+    db: Session = Depends(get_db),
+):
+    user, token = pat_ctx
+    return mcp_service.mcp_update_track_draft(db, user=user, token=token, track_id=track_id, data=data)
+
+
 @router.get("/api/mcp/tools/my-drafts")
 def mcp_tool_list_my_drafts(
     pat_ctx=Depends(auth.get_mcp_pat_context),

@@ -727,6 +727,27 @@ def mcp_list_my_drafts(db: Session, user: models.User) -> dict:
         .order_by(models.Course.id.desc())
         .all()
     )
+    tracks = []
+    if user.role in ("admin", "manager"):
+        draft_tracks = (
+            db.query(models.LearningTrack)
+            .options(selectinload(models.LearningTrack.track_courses))
+            .filter(models.LearningTrack.is_published == False)
+            .order_by(models.LearningTrack.sort_order.asc(), models.LearningTrack.id.asc())
+            .all()
+        )
+        tracks = [
+            {
+                "id": t.id,
+                "title": t.title,
+                "is_published": False,
+                "courses_count": len(t.track_courses),
+                "target_job_type_id": t.target_job_type_id,
+                "sort_order": t.sort_order,
+                "review_path": "/admin/courses?tab=tracks",
+            }
+            for t in draft_tracks
+        ]
     return {
         "user": {"id": user.id, "name": user.name, "role": user.role, "is_mentor": bool(user.is_mentor)},
         "articles": [
@@ -764,6 +785,7 @@ def mcp_list_my_drafts(db: Session, user: models.User) -> dict:
             }
             for c in courses
         ],
+        "tracks": tracks,
     }
 
 
@@ -1220,4 +1242,217 @@ def mcp_upsert_lesson_quiz_draft(
         "status": "draft",
         "review_path": f"/admin/courses/{course.id}/edit",
         "message": "下書きコースの単元に確認テストを設定しました。",
+    }
+
+
+def _check_track_mcp_permission(user: models.User) -> None:
+    if user.role not in ("admin", "manager"):
+        raise HTTPException(
+            status_code=403,
+            detail="ラーニングトラックの下書き作成・更新権限がありません（管理職または管理者のみ）。",
+        )
+
+
+def _validate_track_job_type(db: Session, job_type_id: Optional[int]) -> Optional[int]:
+    if job_type_id is None or job_type_id <= 0:
+        return None
+    exists = db.query(models.JobType.id).filter(models.JobType.id == job_type_id).first()
+    if not exists:
+        raise HTTPException(status_code=404, detail="指定された対象職種が見つかりません。")
+    return job_type_id
+
+
+def _dedupe_and_validate_course_ids(db: Session, course_ids: List[int]) -> List[int]:
+    deduped_ids: List[int] = []
+    seen = set()
+    for cid in course_ids:
+        if cid not in seen:
+            seen.add(cid)
+            deduped_ids.append(cid)
+
+    if deduped_ids:
+        existing_ids = {
+            row[0]
+            for row in db.query(models.Course.id).filter(models.Course.id.in_(deduped_ids)).all()
+        }
+        missing = [cid for cid in deduped_ids if cid not in existing_ids]
+        if missing:
+            raise HTTPException(
+                status_code=404,
+                detail=f"指定されたコースが見つかりません (ID: {missing[0]})。",
+            )
+    return deduped_ids
+
+
+def mcp_create_track_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    data: schemas.McpTrackDraftCreate,
+) -> dict:
+    """ラーニングトラックを下書き（is_published=False 強制）で新規作成（admin / manager のみ）"""
+    _check_track_mcp_permission(user)
+
+    title = (data.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="トラック名を入力してください。")
+
+    dup = db.query(models.LearningTrack).filter(models.LearningTrack.title == title).first()
+    if dup:
+        raise HTTPException(status_code=409, detail="同名のラーニングトラックが既に存在します。")
+
+    target_job_type_id = _validate_track_job_type(db, data.target_job_type_id)
+    deduped_course_ids: List[int] = []
+    if data.course_ids is not None:
+        deduped_course_ids = _dedupe_and_validate_course_ids(db, data.course_ids)
+
+    description = data.description.strip() if data.description and data.description.strip() else None
+    icon_name = (data.icon_name or "").strip() or "code"
+
+    track = models.LearningTrack(
+        title=title,
+        description=description,
+        icon_name=icon_name,
+        target_job_type_id=target_job_type_id,
+        sort_order=int(data.sort_order or 0),
+        is_published=False,  # 絶対ルール：ハードコードで下書き強制
+    )
+    db.add(track)
+    db.flush()
+
+    for idx, cid in enumerate(deduped_course_ids, start=1):
+        db.add(
+            models.LearningTrackCourse(
+                track_id=track.id,
+                course_id=cid,
+                sort_order=idx,
+            )
+        )
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_CREATE_TRACK_DRAFT",
+            target_entity="learning_track",
+            target_id=track.id,
+            details=(
+                f"MCP created draft learning track '{track.title}' "
+                f"(courses={len(deduped_course_ids)}, token={token.token_prefix})"
+            ),
+        )
+    )
+    db.commit()
+    db.refresh(track)
+    return {
+        "id": track.id,
+        "title": track.title,
+        "description": track.description,
+        "icon_name": track.icon_name,
+        "target_job_type_id": track.target_job_type_id,
+        "sort_order": track.sort_order,
+        "is_published": False,
+        "status": "draft",
+        "courses_count": len(deduped_course_ids),
+        "course_ids": deduped_course_ids,
+        "review_path": "/admin/courses?tab=tracks",
+        "message": "ラーニングトラックを下書き（非公開）として作成しました。Web画面で内容を確認後に公開してください。",
+    }
+
+
+def mcp_update_track_draft(
+    db: Session,
+    user: models.User,
+    token: models.UserApiToken,
+    track_id: int,
+    data: schemas.McpTrackDraftUpdate,
+) -> dict:
+    """未公開ラーニングトラックのみ更新（公開済みは 403 遮断・admin / manager のみ）"""
+    _check_track_mcp_permission(user)
+
+    track = (
+        db.query(models.LearningTrack)
+        .options(selectinload(models.LearningTrack.track_courses))
+        .filter(models.LearningTrack.id == track_id)
+        .first()
+    )
+    if not track:
+        raise HTTPException(status_code=404, detail="ラーニングトラックが見つかりません。")
+    if track.is_published:
+        raise HTTPException(
+            status_code=403,
+            detail="公開済みのラーニングトラックは MCP 経由では更新できません。Web画面から編集してください。",
+        )
+
+    if data.title is not None:
+        new_title = data.title.strip()
+        if not new_title:
+            raise HTTPException(status_code=400, detail="トラック名を入力してください。")
+        dup = (
+            db.query(models.LearningTrack)
+            .filter(models.LearningTrack.title == new_title, models.LearningTrack.id != track_id)
+            .first()
+        )
+        if dup:
+            raise HTTPException(status_code=409, detail="同名のラーニングトラックが既に存在します。")
+        track.title = new_title
+
+    if "description" in data.model_fields_set:
+        track.description = data.description.strip() if data.description and data.description.strip() else None
+    if data.icon_name is not None:
+        track.icon_name = data.icon_name.strip() or "code"
+    if "target_job_type_id" in data.model_fields_set:
+        track.target_job_type_id = _validate_track_job_type(db, data.target_job_type_id)
+    if data.sort_order is not None:
+        track.sort_order = int(data.sort_order)
+
+    if data.course_ids is not None:
+        deduped_course_ids = _dedupe_and_validate_course_ids(db, data.course_ids)
+        # SQLite FK未設定環境での子レコード孤児化防止のため ORM カスケードで削除
+        for old_assoc in list(track.track_courses):
+            db.delete(old_assoc)
+        db.flush()
+        for idx, cid in enumerate(deduped_course_ids, start=1):
+            db.add(
+                models.LearningTrackCourse(
+                    track_id=track.id,
+                    course_id=cid,
+                    sort_order=idx,
+                )
+            )
+        final_course_ids = deduped_course_ids
+    else:
+        final_course_ids = [
+            assoc.course_id
+            for assoc in sorted(track.track_courses, key=lambda x: (x.sort_order, x.id))
+        ]
+
+    track.is_published = False  # 二重ロック
+
+    db.add(
+        models.AuditLog(
+            operator_id=user.id,
+            action="MCP_UPDATE_TRACK_DRAFT",
+            target_entity="learning_track",
+            target_id=track.id,
+            details=(
+                f"MCP updated draft learning track '{track.title}' "
+                f"(courses={len(final_course_ids)}, token={token.token_prefix})"
+            ),
+        )
+    )
+    db.commit()
+    db.refresh(track)
+    return {
+        "id": track.id,
+        "title": track.title,
+        "description": track.description,
+        "icon_name": track.icon_name,
+        "target_job_type_id": track.target_job_type_id,
+        "sort_order": track.sort_order,
+        "is_published": False,
+        "status": "draft",
+        "courses_count": len(final_course_ids),
+        "course_ids": final_course_ids,
+        "review_path": "/admin/courses?tab=tracks",
+        "message": "下書きラーニングトラックを更新しました（非公開のまま維持されています）。",
     }

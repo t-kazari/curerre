@@ -520,3 +520,283 @@ def test_mcp_draft_guards_rbac_and_admin_review_flow():
             db.commit()
         finally:
             db.close()
+
+
+def test_mcp_track_draft_rbac_ordering_and_guards():
+    """MCP ラーニングトラック下書きの権限(manager/adminのみ)・順序編成・公開済遮断・重複/404・list_my_drafts連携を検証"""
+    sato_headers, _ = _login("sato@example.com")  # general
+    creator_headers, _ = _login("creator@example.com")  # creator
+    yamada_headers, _ = _login("yamada@example.com")  # manager
+
+    created_token_ids = []
+    created_track_ids = []
+    created_course_ids = []
+
+    try:
+        t_sato = client.post(
+            "/api/mcp/tokens",
+            headers=sato_headers,
+            json={"name": "Sato Track PAT", "expires_in_days": 30},
+        ).json()
+        created_token_ids.append(t_sato["token"]["id"])
+        sato_pat = {"Authorization": f"Bearer {t_sato['plain_token']}"}
+
+        t_creator = client.post(
+            "/api/mcp/tokens",
+            headers=creator_headers,
+            json={"name": "Creator Track PAT", "expires_in_days": 30},
+        ).json()
+        created_token_ids.append(t_creator["token"]["id"])
+        creator_pat = {"Authorization": f"Bearer {t_creator['plain_token']}"}
+
+        t_yamada = client.post(
+            "/api/mcp/tokens",
+            headers=yamada_headers,
+            json={"name": "Yamada Track PAT", "expires_in_days": 30},
+        ).json()
+        created_token_ids.append(t_yamada["token"]["id"])
+        yamada_pat = {"Authorization": f"Bearer {t_yamada['plain_token']}"}
+
+        # テスト用コースを2件作成（順序編成・重複除去・置換検証用）
+        c1 = client.post(
+            "/api/mcp/tools/courses/draft",
+            headers=yamada_pat,
+            json={"title": "MCPトラック検証コースA"},
+        )
+        assert c1.status_code == 200, c1.text
+        c1_id = c1.json()["id"]
+        created_course_ids.append(c1_id)
+
+        c2 = client.post(
+            "/api/mcp/tools/courses/draft",
+            headers=yamada_pat,
+            json={"title": "MCPトラック検証コースB"},
+        )
+        assert c2.status_code == 200, c2.text
+        c2_id = c2.json()["id"]
+        created_course_ids.append(c2_id)
+
+        # 1. general / creator は作成・更新とも 403
+        assert (
+            client.post(
+                "/api/mcp/tools/tracks/draft",
+                headers=sato_pat,
+                json={"title": "General Denied Track"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/mcp/tools/tracks/draft",
+                headers=creator_pat,
+                json={"title": "Creator Denied Track"},
+            ).status_code
+            == 403
+        )
+
+        # 2. バリデーション（空タイトル 400、存在しない target_job_type_id 404、存在しない course_id 404）
+        assert (
+            client.post(
+                "/api/mcp/tools/tracks/draft",
+                headers=yamada_pat,
+                json={"title": "   "},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/api/mcp/tools/tracks/draft",
+                headers=yamada_pat,
+                json={"title": "不正職種トラック", "target_job_type_id": 999999},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.post(
+                "/api/mcp/tools/tracks/draft",
+                headers=yamada_pat,
+                json={"title": "不正コーストラック", "course_ids": [c1_id, 999999]},
+            ).status_code
+            == 404
+        )
+
+        # 3. 正常系: manager が作成（is_published=True 混入時も False 強制・course_ids 重複除去＆順序保持）
+        create_res = client.post(
+            "/api/mcp/tools/tracks/draft",
+            headers=yamada_pat,
+            json={
+                "title": "MCPテスト下書きトラック1",
+                "description": "トラック説明",
+                "icon_name": "cloud",
+                "sort_order": 5,
+                "course_ids": [c2_id, c1_id, c2_id],
+                "is_published": True,
+            },
+        )
+        assert create_res.status_code == 200, create_res.text
+        created = create_res.json()
+        track_id = created["id"]
+        created_track_ids.append(track_id)
+        assert created["is_published"] is False
+        assert created["status"] == "draft"
+        assert created["courses_count"] == 2
+        assert created["course_ids"] == [c2_id, c1_id]
+        assert created["review_path"] == "/admin/courses?tab=tracks"
+
+        # 公開検索には露出しない
+        pub_search = client.get("/api/mcp/tools/courses", headers=yamada_pat).json()
+        assert all(t["id"] != track_id for t in pub_search["tracks"])
+
+        # 重複タイトルは 409
+        dup_res = client.post(
+            "/api/mcp/tools/tracks/draft",
+            headers=yamada_pat,
+            json={"title": "MCPテスト下書きトラック1"},
+        )
+        assert dup_res.status_code == 409
+
+        # 2件目の下書きトラック（更新時の重複タイトルチェック用）
+        create_res2 = client.post(
+            "/api/mcp/tools/tracks/draft",
+            headers=yamada_pat,
+            json={"title": "MCPテスト下書きトラック2"},
+        )
+        assert create_res2.status_code == 200
+        track2_id = create_res2.json()["id"]
+        created_track_ids.append(track2_id)
+
+        # 4. list_my_drafts の tracks 返却（manager は含む、creator/general は空配列）
+        yamada_drafts = client.get("/api/mcp/tools/my-drafts", headers=yamada_pat).json()
+        assert "tracks" in yamada_drafts
+        matched = [t for t in yamada_drafts["tracks"] if t["id"] == track_id]
+        assert len(matched) == 1
+        assert matched[0]["is_published"] is False
+        assert matched[0]["courses_count"] == 2
+        assert matched[0]["review_path"] == "/admin/courses?tab=tracks"
+
+        creator_drafts = client.get("/api/mcp/tools/my-drafts", headers=creator_pat).json()
+        assert creator_drafts["tracks"] == []
+        sato_drafts = client.get("/api/mcp/tools/my-drafts", headers=sato_pat).json()
+        assert sato_drafts["tracks"] == []
+
+        # 5. 更新権限・異常系（general/creator 403、未存在 404、重複タイトル 409、不正 course_id 404）
+        assert (
+            client.put(
+                f"/api/mcp/tools/tracks/{track_id}/draft",
+                headers=creator_pat,
+                json={"title": "乗っ取り"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.put(
+                f"/api/mcp/tools/tracks/{track_id}/draft",
+                headers=sato_pat,
+                json={"title": "乗っ取り"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.put(
+                "/api/mcp/tools/tracks/999999/draft",
+                headers=yamada_pat,
+                json={"title": "未存在"},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.put(
+                f"/api/mcp/tools/tracks/{track2_id}/draft",
+                headers=yamada_pat,
+                json={"title": "MCPテスト下書きトラック1"},
+            ).status_code
+            == 409
+        )
+        assert (
+            client.put(
+                f"/api/mcp/tools/tracks/{track_id}/draft",
+                headers=yamada_pat,
+                json={"course_ids": [999999]},
+            ).status_code
+            == 404
+        )
+
+        # 6. 正常系: 更新（course_ids を順序置換＆重複除去・is_published=True 混入時も False 強制）
+        upd_res = client.put(
+            f"/api/mcp/tools/tracks/{track_id}/draft",
+            headers=yamada_pat,
+            json={
+                "title": "MCPテスト下書きトラック1改",
+                "course_ids": [c1_id, c2_id, c1_id],
+                "is_published": True,
+            },
+        )
+        assert upd_res.status_code == 200, upd_res.text
+        upd_json = upd_res.json()
+        assert upd_json["title"] == "MCPテスト下書きトラック1改"
+        assert upd_json["is_published"] is False
+        assert upd_json["courses_count"] == 2
+        assert upd_json["course_ids"] == [c1_id, c2_id]
+        assert upd_json["review_path"] == "/admin/courses?tab=tracks"
+
+        # DB上の sort_order が 1, 2 で保存され、孤児レコードが残っていないこと
+        db = SessionLocal()
+        try:
+            assocs = (
+                db.query(models.LearningTrackCourse)
+                .filter(models.LearningTrackCourse.track_id == track_id)
+                .order_by(models.LearningTrackCourse.sort_order.asc())
+                .all()
+            )
+            assert [(a.course_id, a.sort_order) for a in assocs] == [(c1_id, 1), (c2_id, 2)]
+
+            logs = (
+                db.query(models.AuditLog)
+                .filter(
+                    models.AuditLog.action.in_(["MCP_CREATE_TRACK_DRAFT", "MCP_UPDATE_TRACK_DRAFT"]),
+                    models.AuditLog.target_id == track_id,
+                )
+                .all()
+            )
+            assert {lg.action for lg in logs} == {"MCP_CREATE_TRACK_DRAFT", "MCP_UPDATE_TRACK_DRAFT"}
+        finally:
+            db.close()
+
+        # 7. 公開済みトラックへの更新は 403 で遮断
+        db_pub = SessionLocal()
+        try:
+            pub_track = (
+                db_pub.query(models.LearningTrack)
+                .filter(models.LearningTrack.is_published == True)
+                .first()
+            )
+            pub_track_id = pub_track.id
+        finally:
+            db_pub.close()
+
+        assert (
+            client.put(
+                f"/api/mcp/tools/tracks/{pub_track_id}/draft",
+                headers=yamada_pat,
+                json={"title": "公開済み改変試み"},
+            ).status_code
+            == 403
+        )
+    finally:
+        db = SessionLocal()
+        try:
+            for tid in created_track_ids:
+                t_obj = db.query(models.LearningTrack).filter(models.LearningTrack.id == tid).first()
+                if t_obj:
+                    db.delete(t_obj)
+            for cid in created_course_ids:
+                c_obj = db.query(models.Course).filter(models.Course.id == cid).first()
+                if c_obj:
+                    db.delete(c_obj)
+            if created_token_ids:
+                db.query(models.UserApiToken).filter(models.UserApiToken.id.in_(created_token_ids)).delete(
+                    synchronize_session=False
+                )
+            db.commit()
+        finally:
+            db.close()

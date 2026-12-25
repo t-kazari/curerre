@@ -83,3 +83,13 @@ MCP へ送信する前に、以下の情報が本文・コード・説明に含�
 - 各設問に選択肢を **2〜4個** 用意し、`"single"` は正解（`"is_correct": true`）を **ちょうど1件**、`"multiple"` は正解を **1件以上** 設定する。
 - 単元確認テストでは `is_required: true`（合格必須・既定）または `is_required: false`（任意・セルフチェック）を学習目的に合わせて指定する。
 - 正誤フィードバック時に受講生へ表示されるため、`explanation`（解説）を必ず分かりやすく記載する。
+
+---
+
+## 5. ラーニングトラック下書き作成のポイント（`manager` / `admin` 限定）
+
+- `title`: 重複不可の明確なトラック名（例: `クラウドエンジニア基礎ロードマップ`）。既存トラックと同名の場合は `409` エラー。
+- `description`: 対象者・到達目標・推奨受講順序の意図を 1〜3 文で記載。
+- `icon_name`: 推奨アイコン識別子（`code`, `cloud`, `server`, `layout`, `database` 等、既定 `"code"`）。
+- `course_ids`: 事前に `search_courses` または `list_my_drafts` で確認した `course_id` を学習順に配列指定（例: `[10, 12, 15]`）。重複IDは自動除去され、先頭から `sort_order = 1, 2, ...` で編成される。
+- 作成・更新後は必ず非公開（`is_published = False`）で保存されるため、`/admin/courses?tab=tracks` での目視確認・公開を案内する。

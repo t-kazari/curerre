@@ -190,6 +190,8 @@ from app.schemas.mcp import (
     McpLessonDraftCreate,
     McpQuizDraftUpsert,
     McpLessonQuizDraftUpsert,
+    McpTrackDraftCreate,
+    McpTrackDraftUpdate,
 )
 from app.schemas.project import (
     ProjectSkillItem,
@@ -445,6 +447,8 @@ __all__ = [
     "McpLessonDraftCreate",
     "McpQuizDraftUpsert",
     "McpLessonQuizDraftUpsert",
+    "McpTrackDraftCreate",
+    "McpTrackDraftUpdate",
     "ProjectSkillItem",
     "ProjectSkillResponse",
     "ProjectSkillRequirementInput",

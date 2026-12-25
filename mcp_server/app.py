@@ -4,7 +4,7 @@
 - トランスポート: Streamable HTTP (stateless_http=True, path="/mcp")
 - 認証: Personal Access Token (Authorization: Bearer currere_pat_...)
 - 公開安全ガード:
-  - 検索・参照 (8ツール) + 下書き作成/更新 (8ツール) の計 16 ツールのみ提供。
+  - 検索・参照 (8ツール) + 下書き作成/更新 (10ツール) の計 18 ツールのみ提供。
   - 本公開ツール・削除ツールは一切登録しない。
   - すべての書き込みは Currere バックエンド API 側でも下書き強制（is_published=False / is_public=False）で二重ロック。
 """
@@ -163,7 +163,7 @@ class PatAuthMiddleware:
 
 
 # ==========================================
-# FastMCP サーバ定義（公開安全ガード：15ツール限定）
+# FastMCP サーバ定義（公開安全ガード：18ツール限定）
 # ==========================================
 
 mcp = FastMCP(
@@ -171,7 +171,7 @@ mcp = FastMCP(
     instructions=(
         "キャリア＆ナレッジハブ -Currere- の公式リモート MCP サーバです。\n"
         "【公開安全ガード】\n"
-        "- 本サーバからは技術記事・コードスニペット・学習コース案の作成および自分の未公開下書き更新のみ行えます。\n"
+        "- 本サーバからは技術記事・コードスニペット・学習コース案・ラーニングトラック案の作成および未公開下書き更新のみ行えます。\n"
         "- 作成・更新されるコンテンツはすべて自動的に「下書き（非公開）」として保存され、本公開および削除は一切できません。\n"
         "- 社外秘情報・顧客の固有名詞・APIキーやパスワード等の機密情報を本文やコードに含めないでください。"
     ),
@@ -250,11 +250,11 @@ async def get_course_detail(course_id: int) -> Any:
 
 @mcp.tool()
 async def list_my_drafts() -> Any:
-    """認証中のユーザー本人が作成した未公開下書き（技術記事・コードスニペット・学習コース）の一覧を取得します。"""
+    """認証中のユーザー本人が作成した未公開下書き（技術記事・コードスニペット・学習コース）および管理職・管理者時は未公開トラックの一覧を取得します。"""
     return await _call_backend("GET", "/api/mcp/tools/my-drafts")
 
 
-# --- 2. 下書き作成・更新系（8ツール：すべて非公開強制・本公開不可） ---
+# --- 2. 下書き作成・更新系（10ツール：すべて非公開強制・本公開不可） ---
 
 @mcp.tool()
 async def create_article_draft(
@@ -433,6 +433,57 @@ async def upsert_lesson_quiz_draft(
             "questions": questions,
         },
     )
+
+
+@mcp.tool()
+async def create_track_draft(
+    title: str,
+    description: Optional[str] = None,
+    icon_name: str = "code",
+    target_job_type_id: Optional[int] = None,
+    sort_order: int = 0,
+    course_ids: Optional[List[int]] = None,
+) -> Any:
+    """ラーニングトラック案を「下書き（非公開）」として新規作成します（manager / admin 権限のみ・本公開不可）。course_ids を指定すると順序付きで配下コースを編成します。"""
+    return await _call_backend(
+        "POST",
+        "/api/mcp/tools/tracks/draft",
+        json_body={
+            "title": title,
+            "description": description,
+            "icon_name": icon_name,
+            "target_job_type_id": target_job_type_id,
+            "sort_order": sort_order,
+            "course_ids": course_ids,
+        },
+    )
+
+
+@mcp.tool()
+async def update_track_draft(
+    track_id: int,
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+    icon_name: Optional[str] = None,
+    target_job_type_id: Optional[int] = None,
+    sort_order: Optional[int] = None,
+    course_ids: Optional[List[int]] = None,
+) -> Any:
+    """未公開のラーニングトラック下書きを更新します（manager / admin 権限のみ・公開済みトラックは更新不可）。course_ids を指定すると配下コースを順序付きで置換します。"""
+    payload: Dict[str, Any] = {}
+    if title is not None:
+        payload["title"] = title
+    if description is not None:
+        payload["description"] = description
+    if icon_name is not None:
+        payload["icon_name"] = icon_name
+    if target_job_type_id is not None:
+        payload["target_job_type_id"] = target_job_type_id
+    if sort_order is not None:
+        payload["sort_order"] = sort_order
+    if course_ids is not None:
+        payload["course_ids"] = course_ids
+    return await _call_backend("PUT", f"/api/mcp/tools/tracks/{track_id}/draft", json_body=payload)
 
 
 async def health_check(_request):
