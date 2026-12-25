@@ -28,6 +28,14 @@ import {
 } from "lucide-react";
 import { useToast } from "@/context/ToastContext";
 import { getErrorMessage } from "@/lib/errors";
+import {
+  MarkdownRenderer,
+  renderInlineMarkdown,
+} from "@/components/shared/MarkdownRenderer";
+import {
+  hasFencedCodeBlock,
+  normalizeQuizMarkdown,
+} from "@/components/lms/quizMarkdown";
 
 type AnyQuiz = CourseQuiz | LessonQuiz;
 type AnySubmissionResponse = QuizSubmissionResponse | LessonQuizSubmissionResponse;
@@ -426,9 +434,13 @@ export default function QuizView({
                         </span>
                       )}
                     </div>
-                    <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                      {q.question_text}
-                    </h4>
+                    <div role="heading" aria-level={4} className="min-w-0">
+                      <MarkdownRenderer
+                        content={normalizeQuizMarkdown(q.question_text)}
+                        variant="compact"
+                        className="text-sm sm:text-base text-slate-900 dark:text-slate-100 leading-snug [&_p]:text-sm sm:[&_p]:text-base [&_p]:font-bold [&_p]:text-slate-900 dark:[&_p]:text-slate-100 [&_p]:leading-snug [&_p+p]:mt-1.5 [&_p_code]:text-xs sm:[&_p_code]:text-[13px] [&_.code-block-root]:my-3 [&_.code-block-root]:shadow-md"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -478,6 +490,8 @@ export default function QuizView({
                       "border-red-400 dark:border-rose-600 bg-red-50 dark:bg-rose-950/50 text-red-900 dark:text-rose-300 line-through opacity-85";
                   }
 
+                  const choiceHasCodeBlock = hasFencedCodeBlock(choice.choice_text);
+
                   return (
                     <button
                       key={choice.id}
@@ -488,15 +502,23 @@ export default function QuizView({
                         handleSelectChoice(q.id, choice.id, isMultiple ? "multiple" : "single")
                       }
                       disabled={isSubmitted}
-                      className={`w-full text-left p-3.5 rounded-xl border text-sm transition-all flex items-center justify-between gap-3 ${
+                      className={`w-full text-left p-3.5 rounded-xl border text-sm transition-all flex ${
+                        choiceHasCodeBlock ? "items-start" : "items-center"
+                      } justify-between gap-3 ${
                         isSubmitted ? "cursor-default" : "cursor-pointer"
                       } ${choiceStyle}`}
                     >
-                      <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`flex ${
+                          choiceHasCodeBlock ? "items-start flex-1" : "items-center"
+                        } gap-2.5 min-w-0`}
+                      >
                         {isMultiple ? (
                           isSelected ? (
                             <CheckSquare
                               className={`w-4 h-4 shrink-0 ${
+                                choiceHasCodeBlock ? "mt-0.5" : ""
+                              } ${
                                 isWrongSelected
                                   ? "text-red-500 dark:text-rose-400"
                                   : isCorrectChoice
@@ -507,6 +529,8 @@ export default function QuizView({
                           ) : (
                             <Square
                               className={`w-4 h-4 shrink-0 ${
+                                choiceHasCodeBlock ? "mt-0.5" : ""
+                              } ${
                                 isMissedCorrect
                                   ? "text-emerald-600 dark:text-emerald-400"
                                   : "text-slate-400 dark:text-slate-500"
@@ -516,6 +540,8 @@ export default function QuizView({
                         ) : isSelected ? (
                           <CircleDot
                             className={`w-4 h-4 shrink-0 ${
+                              choiceHasCodeBlock ? "mt-0.5" : ""
+                            } ${
                               isWrongSelected
                                 ? "text-red-500 dark:text-rose-400"
                                 : isCorrectChoice
@@ -526,13 +552,25 @@ export default function QuizView({
                         ) : (
                           <Circle
                             className={`w-4 h-4 shrink-0 ${
+                              choiceHasCodeBlock ? "mt-0.5" : ""
+                            } ${
                               isMissedCorrect
                                 ? "text-emerald-600 dark:text-emerald-400"
                                 : "text-slate-400 dark:text-slate-500"
                             }`}
                           />
                         )}
-                        <span className="leading-snug">{choice.choice_text}</span>
+                        {choiceHasCodeBlock ? (
+                          <MarkdownRenderer
+                            content={normalizeQuizMarkdown(choice.choice_text)}
+                            variant="compact"
+                            className="min-w-0 flex-1 [&_p]:text-sm [&_p]:text-inherit [&_p]:leading-snug [&_.code-block-root]:my-1.5 [&_.code-block-root]:shadow-sm"
+                          />
+                        ) : (
+                          <span className="leading-snug">
+                            {renderInlineMarkdown(choice.choice_text, "compact")}
+                          </span>
+                        )}
                       </span>
 
                       {isCorrectChoice && isSelected && (
@@ -562,7 +600,11 @@ export default function QuizView({
                     <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     解説
                   </div>
-                  <p className="whitespace-pre-wrap">{evalItem.explanation}</p>
+                  <MarkdownRenderer
+                    content={normalizeQuizMarkdown(evalItem.explanation)}
+                    variant="compact"
+                    className="[&_p+p]:mt-1.5 [&_.code-block-root]:my-2.5 [&_.code-block-root]:shadow-sm"
+                  />
                 </div>
               )}
             </div>

@@ -9,12 +9,14 @@ import {
   LessonDetail,
   fetchCourseDetail,
   fetchLessonDetail,
+  fetchUserBadges,
   LessonCompleteResponse,
   LessonQuizSubmissionResponse,
   QuizSubmissionResponse,
   Badge,
   SkillLevelChangeReport,
 } from "@/lib/api";
+import CourseOverview from "@/components/lms/CourseOverview";
 import LessonViewer from "@/components/lms/LessonViewer";
 import QuizView from "@/components/lms/QuizView";
 import BadgeEarnedModal from "@/components/lms/BadgeEarnedModal";
@@ -28,7 +30,10 @@ import {
   Sparkles,
   Menu,
   X,
+  LayoutDashboard,
 } from "lucide-react";
+
+type CourseViewMode = "overview" | "lesson" | "quiz";
 
 interface CourseDetailPageProps {
   params: Promise<{ courseId: string }>;
@@ -43,9 +48,11 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
 
   const [course, setCourse] = useState<CourseDetail | null>(null);
   const [currentLesson, setCurrentLesson] = useState<LessonDetail | null>(null);
-  const [isQuizMode, setIsQuizMode] = useState(false);
+  const [viewMode, setViewMode] = useState<CourseViewMode>("overview");
   const [loading, setLoading] = useState(true);
+  const [lessonLoading, setLessonLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isBadgeEarned, setIsBadgeEarned] = useState<boolean | undefined>(undefined);
 
   // バッジ獲得モーダル用状態
   const [earnedBadge, setEarnedBadge] = useState<Badge | null>(null);
@@ -55,13 +62,14 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
   // バッジなしコース修了時の軽量バナー
   const [showCourseCompletedBanner, setShowCourseCompletedBanner] = useState(false);
 
-  const isQuizModeRef = useRef(isQuizMode);
+  const viewModeRef = useRef<CourseViewMode>(viewMode);
   const currentLessonIdRef = useRef<number | undefined>(currentLesson?.id);
+  const hasInitializedViewRef = useRef(false);
 
   useEffect(() => {
-    isQuizModeRef.current = isQuizMode;
+    viewModeRef.current = viewMode;
     currentLessonIdRef.current = currentLesson?.id;
-  }, [isQuizMode, currentLesson?.id]);
+  }, [viewMode, currentLesson?.id]);
 
   const notifySkillUpdates = useCallback(
     (updates: SkillLevelChangeReport[]) => {
@@ -99,7 +107,23 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
         const courseData = await fetchCourseDetail(courseId, currentUser.id);
         setCourse(courseData);
 
-        if (!isQuizModeRef.current && courseData.lessons.length > 0) {
+        // バッジ保有状態を取得（取得失敗時は course.user_status にフォールバック）
+        if (courseData.badge) {
+          const targetBadgeId = courseData.badge.id;
+          void fetchUserBadges(currentUser.id)
+            .then((badges) => {
+              setIsBadgeEarned(badges.some((b) => b.badge_id === targetBadgeId));
+            })
+            .catch(() => {
+              setIsBadgeEarned(courseData.user_status === "completed");
+            });
+        } else {
+          setIsBadgeEarned(false);
+        }
+
+        // 初回ロード時のみ URL クエリ ?lesson=<id> を判定（未指定時はコース概要トップを維持）
+        if (!hasInitializedViewRef.current) {
+          hasInitializedViewRef.current = true;
           let queryLessonId: number | undefined;
           if (typeof window !== "undefined") {
             const lessonParam = new URLSearchParams(window.location.search).get("lesson");
@@ -108,13 +132,28 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
               queryLessonId = parsed;
             }
           }
-          const nextId =
-            targetLessonId ||
-            currentLessonIdRef.current ||
-            queryLessonId ||
-            courseData.lessons[0].id;
-          const lessonData = await fetchLessonDetail(nextId, currentUser.id);
-          setCurrentLesson(lessonData);
+          if (queryLessonId !== undefined) {
+            setViewMode("lesson");
+            setLessonLoading(true);
+            try {
+              const lessonData = await fetchLessonDetail(queryLessonId, currentUser.id);
+              setCurrentLesson(lessonData);
+            } finally {
+              setLessonLoading(false);
+            }
+          } else {
+            setViewMode("overview");
+          }
+          return;
+        }
+
+        // 2回目以降の再同期（単元完了・クイズ提出後など）
+        if (viewModeRef.current === "lesson" && courseData.lessons.length > 0) {
+          const nextId = targetLessonId ?? currentLessonIdRef.current;
+          if (nextId !== undefined) {
+            const lessonData = await fetchLessonDetail(nextId, currentUser.id);
+            setCurrentLesson(lessonData);
+          }
         }
       } catch (e) {
         console.error("Failed to load course details", e);
@@ -126,6 +165,7 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
   );
 
   useEffect(() => {
+    hasInitializedViewRef.current = false;
     let active = true;
     void Promise.resolve().then(() => {
       if (active) void loadCourseAndLesson();
@@ -135,19 +175,28 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
     };
   }, [loadCourseAndLesson]);
 
-  const handleSelectLesson = async (lessonId: number) => {
-    setIsQuizMode(false);
+  const handleSelectOverview = () => {
+    setViewMode("overview");
     setSidebarOpen(false);
+  };
+
+  const handleSelectLesson = async (lessonId: number) => {
+    setViewMode("lesson");
+    setSidebarOpen(false);
+    setLessonLoading(true);
     try {
       const lessonData = await fetchLessonDetail(lessonId, currentUser?.id);
       setCurrentLesson(lessonData);
     } catch (e) {
       console.error(e);
+      showToast("単元データの読み込みに失敗しました", "error");
+    } finally {
+      setLessonLoading(false);
     }
   };
 
   const handleSelectQuiz = () => {
-    setIsQuizMode(true);
+    setViewMode("quiz");
     setSidebarOpen(false);
   };
 
@@ -156,6 +205,7 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
     updates: SkillLevelChangeReport[]
   ) => {
     if (badge) {
+      setIsBadgeEarned(true);
       setEarnedBadge(badge);
       setSkillUpdates(updates);
       setIsBadgeModalOpen(true);
@@ -270,7 +320,7 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
         onClose={() => setIsBadgeModalOpen(false)}
         onContinue={() => {
           setIsBadgeModalOpen(false);
-          setIsQuizMode(false);
+          setViewMode("overview");
         }}
       />
 
@@ -286,9 +336,13 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
               コース一覧へ
             </Link>
             <span className="text-slate-300 dark:text-slate-600">/</span>
-            <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate max-w-[200px] sm:max-w-md">
+            <button
+              type="button"
+              onClick={handleSelectOverview}
+              className="text-xs font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors truncate max-w-[200px] sm:max-w-md cursor-pointer"
+            >
               {course.title}
-            </span>
+            </button>
           </div>
 
           {/* モバイル用シラバス切り替えボタン */}
@@ -396,6 +450,26 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
 
             {/* 単元シラバスリスト */}
             <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+              {/* コース概要（トップ）ボタンを最上部に常設 */}
+              <button
+                type="button"
+                onClick={handleSelectOverview}
+                className={`w-full text-left px-4 py-3 flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 transition-colors cursor-pointer ${
+                  viewMode === "overview"
+                    ? "bg-indigo-50/90 dark:bg-indigo-950/60 border-l-4 border-l-indigo-600 dark:border-l-indigo-500 text-indigo-900 dark:text-indigo-200 font-bold"
+                    : "hover:bg-slate-50 dark:hover:bg-slate-800/60 border-l-4 border-l-transparent text-slate-700 dark:text-slate-200 font-semibold"
+                }`}
+              >
+                <LayoutDashboard
+                  className={`w-4 h-4 shrink-0 ${
+                    viewMode === "overview"
+                      ? "text-indigo-600 dark:text-indigo-400"
+                      : "text-slate-400 dark:text-slate-500"
+                  }`}
+                />
+                <span className="text-xs">コース概要（トップ）</span>
+              </button>
+
               <div className="p-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
                 <span>カリキュラム（単元一覧）</span>
                 <span className="text-slate-400 dark:text-slate-500 font-normal">全 {course.lessons.length} 単元</span>
@@ -403,7 +477,7 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
 
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {course.lessons.map((lesson) => {
-                  const isSelected = !isQuizMode && currentLesson?.id === lesson.id;
+                  const isSelected = viewMode === "lesson" && currentLesson?.id === lesson.id;
                   const hasLessonQuiz = !!lesson.has_quiz;
                   const isPassed = !!lesson.quiz_passed;
                   const isRequired = !!lesson.quiz_is_required;
@@ -480,7 +554,7 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
                     type="button"
                     onClick={handleSelectQuiz}
                     className={`w-full text-left p-3.5 flex items-start gap-3 transition-colors cursor-pointer ${
-                      isQuizMode
+                      viewMode === "quiz"
                         ? "bg-indigo-50/80 dark:bg-indigo-950/60 border-l-4 border-indigo-600 dark:border-indigo-500 font-semibold"
                         : "hover:bg-indigo-50/40 dark:hover:bg-indigo-950/30 border-l-4 border-transparent"
                     }`}
@@ -497,7 +571,7 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
                     <div className="min-w-0 flex-1">
                       <div
                         className={`text-xs truncate ${
-                          isQuizMode
+                          viewMode === "quiz"
                             ? "text-indigo-900 dark:text-indigo-300 font-bold"
                             : "text-slate-800 dark:text-slate-200"
                         }`}
@@ -540,9 +614,16 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
             )}
           </div>
 
-          {/* 右メインエリア: 教材ビューア or 修了確認テスト */}
+          {/* 右メインエリア: コース概要 / 教材ビューア / 修了確認テスト */}
           <div className="md:col-span-8 lg:col-span-8">
-            {isQuizMode ? (
+            {viewMode === "overview" ? (
+              <CourseOverview
+                course={course}
+                badgeEarned={isBadgeEarned}
+                onSelectLesson={handleSelectLesson}
+                onSelectQuiz={handleSelectQuiz}
+              />
+            ) : viewMode === "quiz" ? (
               <QuizView
                 key={`quiz-${course.id}`}
                 mode="course"
@@ -551,8 +632,13 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
                 userId={currentUser?.id || 1}
                 quizPassed={course.user_status === "completed"}
                 onQuizPassed={handleQuizPassed}
-                onBackToLessons={() => setIsQuizMode(false)}
+                onBackToLessons={handleSelectOverview}
               />
+            ) : lessonLoading ? (
+              <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
+                <div className="animate-spin w-7 h-7 border-3 border-blue-600 dark:border-blue-400 border-t-transparent rounded-full mx-auto mb-3" />
+                <p className="text-sm text-slate-500 dark:text-slate-400">単元を読み込み中...</p>
+              </div>
             ) : currentLesson ? (
               <LessonViewer
                 key={`lesson-${currentLesson.id}`}

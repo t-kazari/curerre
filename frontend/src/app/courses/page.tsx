@@ -254,20 +254,19 @@ function CoursesPageContent() {
                     {getTrackIcon(track.icon_name)}
                   </div>
                   <div>
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
-                        大コース (Track {track.sort_order})
-                      </span>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">{track.title}</h2>
                       {track.target_job_type_name && (
                         <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700">
                           対象: {track.target_job_type_name}
                         </span>
                       )}
                     </div>
-                    <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">{track.title}</h2>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
-                      {track.description}
-                    </p>
+                    {track.description && (
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
+                        {track.description}
+                      </p>
+                    )}
                   </div>
                 </div>
 
