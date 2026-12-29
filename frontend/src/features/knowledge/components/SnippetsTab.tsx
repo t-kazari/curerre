@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useMemo } from "react";
 import {
   Code,
   Plus,
@@ -11,11 +11,12 @@ import {
 } from "lucide-react";
 import type { CodeSnippet } from "@/lib/api";
 import CodeBlock from "@/components/CodeBlock";
+import { ErrorState } from "@/components/ui";
 
-const SNIPPET_LANGUAGES = [
-  "all",
-  "markdown",
-  "text",
+type SnippetCategory = "all" | "template" | "code";
+
+const TEMPLATE_LANGUAGES = ["markdown", "text"] as const;
+const CODE_LANGUAGES = [
   "typescript",
   "javascript",
   "python",
@@ -27,6 +28,16 @@ const SNIPPET_LANGUAGES = [
   "json",
 ] as const;
 
+const ALL_LANGUAGES = [...TEMPLATE_LANGUAGES, ...CODE_LANGUAGES] as const;
+
+const CATEGORY_TABS: { key: SnippetCategory; label: string }[] = [
+  { key: "all", label: "すべて" },
+  { key: "template", label: "文書テンプレート" },
+  { key: "code", label: "開発コード・設定" },
+];
+
+const TEMPLATE_LANG_SET = new Set<string>(TEMPLATE_LANGUAGES);
+
 export interface SnippetsTabProps {
   snippets: CodeSnippet[];
   snippetLangFilter: string;
@@ -35,6 +46,8 @@ export interface SnippetsTabProps {
   onChangeQuery: (query: string) => void;
   onSearchSubmit: () => void;
   loadingSnippets: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   copiedSnippetId: number | null;
   canManageSnippet: (snippet: CodeSnippet) => boolean;
   onOpenSnippetModal: () => void;
@@ -54,6 +67,8 @@ export function SnippetsTab({
   onChangeQuery,
   onSearchSubmit,
   loadingSnippets,
+  error,
+  onRetry,
   copiedSnippetId,
   canManageSnippet,
   onOpenSnippetModal,
@@ -61,49 +76,102 @@ export function SnippetsTab({
   onCopyCode,
   onRequestDelete,
 }: SnippetsTabProps) {
+  const [category, setCategory] = useState<SnippetCategory>("all");
+
+  const availableLanguages = useMemo(() => {
+    if (category === "template") return ["all", ...TEMPLATE_LANGUAGES] as const;
+    if (category === "code") return ["all", ...CODE_LANGUAGES] as const;
+    return ["all", ...ALL_LANGUAGES] as const;
+  }, [category]);
+
+  const handleSelectCategory = (next: SnippetCategory) => {
+    setCategory(next);
+    if (snippetLangFilter === "all") return;
+    if (next === "template" && !TEMPLATE_LANG_SET.has(snippetLangFilter)) {
+      onChangeLangFilter("all");
+    } else if (next === "code" && TEMPLATE_LANG_SET.has(snippetLangFilter)) {
+      onChangeLangFilter("all");
+    }
+  };
+
+  const visibleSnippets = useMemo(() => {
+    if (category === "all") return snippets;
+    return snippets.filter((s) => {
+      const isTemplate = TEMPLATE_LANG_SET.has(s.language.toLowerCase());
+      return category === "template" ? isTemplate : !isTemplate;
+    });
+  }, [snippets, category]);
+
   return (
-    <div className="space-y-6">
-      <div className="bg-white dark:bg-[#121824] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 text-xs">
-          {SNIPPET_LANGUAGES.map((lang) => (
+    <div className="space-y-4">
+      <div className="bg-white dark:bg-[#121824] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col gap-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {/* 第1段階: カテゴリタブ */}
+          <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl w-fit">
+            {CATEGORY_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => handleSelectCategory(tab.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                  category === tab.key
+                    ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSearchSubmit();
+            }}
+            className="relative w-full md:max-w-sm"
+          >
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="テンプレート名や内容・本文を検索..."
+              value={snippetQuery}
+              onChange={(e) => onChangeQuery(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-slate-50 dark:bg-slate-900/60 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900"
+            />
+          </form>
+        </div>
+
+        {/* 第2段階: 言語・形式チップ */}
+        <div className="flex flex-wrap items-center gap-1.5 text-xs pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          {availableLanguages.map((lang) => (
             <button
               key={lang}
               type="button"
               onClick={() => onChangeLangFilter(lang)}
-              className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer shrink-0 ${
+              className={`px-3 py-1 rounded-xl font-bold transition cursor-pointer shrink-0 ${
                 snippetLangFilter === lang
                   ? "bg-indigo-600 text-white shadow-xs"
                   : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
               }`}
             >
-              {lang.toUpperCase()}
+              {lang === "all" ? "すべて" : lang.toUpperCase()}
             </button>
           ))}
         </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSearchSubmit();
-          }}
-          className="relative flex-1 max-w-md"
-        >
-          <Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" />
-          <input
-            type="text"
-            placeholder="テンプレート名や内容・本文を検索..."
-            value={snippetQuery}
-            onChange={(e) => onChangeQuery(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-slate-50 dark:bg-slate-900/60 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900"
-          />
-        </form>
       </div>
 
       {loadingSnippets ? (
         <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 text-slate-400">
           スニペット・定型テンプレートを読み込み中...
         </div>
-      ) : snippets.length === 0 ? (
+      ) : error ? (
+        <ErrorState
+          title="スニペット・テンプレートの読み込みに失敗しました"
+          description={error}
+          onRetry={onRetry}
+        />
+      ) : visibleSnippets.length === 0 ? (
         <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
           <Code className="w-12 h-12 text-slate-300 mx-auto mb-3" />
           <h3 className="text-base font-bold text-slate-800 dark:text-slate-200 mb-1">
@@ -122,7 +190,7 @@ export function SnippetsTab({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6">
-          {snippets.map((snippet) => {
+          {visibleSnippets.map((snippet) => {
             const canManage = canManageSnippet(snippet);
             const isCopied = copiedSnippetId === snippet.id;
 
@@ -193,7 +261,7 @@ export function SnippetsTab({
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      <span>{isCopied ? "コピー完了!" : "内容をコピー"}</span>
+                      <span>{isCopied ? "コピー完了!" : "全文コピー"}</span>
                     </button>
 
                     {canManage && (

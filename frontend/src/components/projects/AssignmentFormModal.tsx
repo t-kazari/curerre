@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useId, useState, useMemo } from "react";
 import {
   MasterOptionItem,
   MemberUtilizationSummary,
@@ -10,6 +10,7 @@ import {
   fetchMasterOptions,
   updateProjectAssignmentApi,
 } from "@/lib/api";
+import { Modal } from "@/components/ui";
 import {
   ASSIGNMENT_STATUS_META,
   CONTRACT_TYPE_META,
@@ -49,7 +50,7 @@ function buildPhaseGroups(options: MasterOptionItem[]): PhaseGroupView[] {
     phases: list,
   }));
 }
-import { X, AlertTriangle, AlertCircle, UserPlus, Save } from "lucide-react";
+import { AlertTriangle, AlertCircle, UserPlus, Save } from "lucide-react";
 
 interface AssignmentFormModalProps {
   isOpen: boolean;
@@ -74,6 +75,7 @@ export default function AssignmentFormModal({
   return (
     <AssignmentFormModalInner
       key={`${project.id}-${initialAssignment ? `edit-${initialAssignment.id}` : "new"}`}
+      isOpen={isOpen}
       project={project}
       initialAssignment={initialAssignment}
       memberUtilizations={memberUtilizations}
@@ -84,11 +86,12 @@ export default function AssignmentFormModal({
   );
 }
 
-interface AssignmentFormModalInnerProps extends Omit<AssignmentFormModalProps, "isOpen" | "project"> {
+interface AssignmentFormModalInnerProps extends Omit<AssignmentFormModalProps, "project"> {
   project: ProjectItem;
 }
 
 function AssignmentFormModalInner({
+  isOpen,
   project,
   initialAssignment,
   memberUtilizations,
@@ -97,6 +100,18 @@ function AssignmentFormModalInner({
   onSaved,
 }: AssignmentFormModalInnerProps) {
   const isEdit = Boolean(initialAssignment);
+  const idPrefix = useId();
+  const userIdAttr = `${idPrefix}-user`;
+  const statusId = `${idPrefix}-status`;
+  const allocationId = `${idPrefix}-allocation`;
+  const startDateId = `${idPrefix}-start-date`;
+  const endDateId = `${idPrefix}-end-date`;
+  const roleNameId = `${idPrefix}-role-name`;
+  const roleListId = `${idPrefix}-role-options`;
+  const phasesLabelId = `${idPrefix}-phases-label`;
+  const billingPriceId = `${idPrefix}-billing-price`;
+  const costPriceId = `${idPrefix}-cost-price`;
+  const workMemoId = `${idPrefix}-work-memo`;
 
   const [userId, setUserId] = useState<string>(() =>
     initialAssignment
@@ -260,33 +275,21 @@ function AssignmentFormModalInner({
   const contractHint = CONTRACT_TYPE_META[project.contract_type]?.priceHint || "";
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 overflow-y-auto"
-      onClick={onClose}
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      size="xl"
+      title={isEdit ? "メンバーアサインの編集" : "現場・案件へメンバーをアサイン"}
+      subtitle={
+        <>
+          対象案件:{" "}
+          <span className="font-bold text-indigo-600 dark:text-indigo-400">
+            {project.name}
+          </span>
+        </>
+      }
     >
-      <div
-        className="bg-white dark:bg-[#121824] rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 my-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100">
-              {isEdit ? "メンバーアサインの編集" : "現場・案件へメンバーをアサイン"}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              対象案件: <span className="font-bold text-indigo-600 dark:text-indigo-400">{project.name}</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
+      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -297,10 +300,11 @@ function AssignmentFormModalInner({
           {/* メンバー選択 ＆ 稼働率試算 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={userIdAttr} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 メンバー <span className="text-rose-500">*</span>
               </label>
               <select
+                id={userIdAttr}
                 value={userId}
                 onChange={(e) => setUserId(e.target.value)}
                 disabled={isEdit}
@@ -316,10 +320,11 @@ function AssignmentFormModalInner({
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor={statusId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   参画ステータス
                 </label>
                 <select
+                  id={statusId}
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
                   className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
@@ -332,10 +337,11 @@ function AssignmentFormModalInner({
                 </select>
               </div>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor={allocationId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   稼働率（%）
                 </label>
                 <input
+                  id={allocationId}
                   type="number"
                   min={0}
                   max={200}
@@ -373,10 +379,11 @@ function AssignmentFormModalInner({
           {/* 期間・役割 */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={startDateId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 参画開始日 <span className="text-rose-500">*</span>
               </label>
               <input
+                id={startDateId}
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
@@ -385,10 +392,11 @@ function AssignmentFormModalInner({
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={endDateId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 終了予定日
               </label>
               <input
+                id={endDateId}
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
@@ -396,18 +404,19 @@ function AssignmentFormModalInner({
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={roleNameId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 現場での役割
               </label>
               <input
+                id={roleNameId}
                 type="text"
-                list="assignment-role-options"
+                list={roleListId}
                 value={roleName}
                 onChange={(e) => setRoleName(e.target.value)}
                 placeholder="例: SE / PM / 営業担当 / 企画推進"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               />
-              <datalist id="assignment-role-options">
+              <datalist id={roleListId}>
                 {roleSuggestions.map((label) => (
                   <option key={label} value={label} />
                 ))}
@@ -417,10 +426,10 @@ function AssignmentFormModalInner({
 
           {/* 担当フェーズ */}
           <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-2">
+            <p id={phasesLabelId} className="block font-bold text-slate-700 dark:text-slate-300 mb-2">
               担当フェーズ（複数選択可）
-            </label>
-            <div className="space-y-2.5">
+            </p>
+            <div role="group" aria-labelledby={phasesLabelId} className="space-y-2.5">
               {phaseGroups.map((group) => (
                 <div key={group.key}>
                   <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
@@ -476,10 +485,11 @@ function AssignmentFormModalInner({
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor={billingPriceId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   月額請求単価（100%換算・円・任意）
                 </label>
                 <input
+                  id={billingPriceId}
                   type="number"
                   min={0}
                   step={10000}
@@ -490,10 +500,11 @@ function AssignmentFormModalInner({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor={costPriceId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   月額想定原価（100%換算・円・任意）
                 </label>
                 <input
+                  id={costPriceId}
                   type="number"
                   min={0}
                   step={10000}
@@ -508,10 +519,11 @@ function AssignmentFormModalInner({
 
           {/* 業務メモ */}
           <div>
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor={workMemoId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
               担当業務メモ（本人も編集可・業務経歴書取込に使用）
             </label>
             <textarea
+              id={workMemoId}
               rows={2}
               value={workMemo}
               onChange={(e) => setWorkMemo(e.target.value)}
@@ -537,8 +549,7 @@ function AssignmentFormModalInner({
               <span>{submitting ? "保存中..." : isEdit ? "アサインを更新" : "アサインする"}</span>
             </button>
           </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

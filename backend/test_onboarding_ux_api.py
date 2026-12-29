@@ -226,6 +226,14 @@ def test_next_actions_api_structure_and_role_summary():
     assert isinstance(data["skill_course_map"], dict)
     assert len(data["skill_course_map"]) >= 1
     assert data["role_summary"]["role"] == "general"
+    for field in (
+        "pending_endorsements_count",
+        "overloaded_members_count",
+        "releasing_soon_count",
+        "unassigned_supervisor_users_count",
+    ):
+        assert isinstance(data["role_summary"][field], int)
+        assert data["role_summary"][field] >= 0
 
     # 管理職 (yamada) のロール別サマリ確認
     res_mgr = client.post("/api/auth/login", json={"email": "yamada@example.com", "password": "password123"})
@@ -239,6 +247,14 @@ def test_next_actions_api_structure_and_role_summary():
     assert mgr_summary["subordinates_count"] >= 1
     assert "incomplete_onboarding_subordinates_count" in mgr_summary
     assert "draft_courses_count" in mgr_summary
+    for field in (
+        "pending_endorsements_count",
+        "overloaded_members_count",
+        "releasing_soon_count",
+        "unassigned_supervisor_users_count",
+    ):
+        assert isinstance(mgr_summary[field], int)
+        assert mgr_summary[field] >= 0
 
 
 def test_tracks_filter_by_skill_id():

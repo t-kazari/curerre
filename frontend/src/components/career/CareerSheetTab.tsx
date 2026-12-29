@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Modal } from "@/components/ui/Modal";
+import { useBeforeUnloadGuard } from "@/hooks/useBeforeUnloadGuard";
 
 interface CareerSheetTabProps {
   targetUserId: number;
@@ -114,6 +115,9 @@ export default function CareerSheetTab({
 
   const [isDirty, setIsDirty] = useState(false);
   const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>("idle");
+  useBeforeUnloadGuard(
+    autoSaveStatus === "unsaved" || autoSaveStatus === "saving"
+  );
   const [saveRevision, setSaveRevision] = useState(0);
   const saveRevisionRef = useRef(0);
   const lastAutoAttemptRevRef = useRef(0);

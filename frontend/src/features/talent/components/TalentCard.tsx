@@ -9,6 +9,7 @@ import {
   ChevronRight,
   FileText,
   Briefcase,
+  Target,
 } from "lucide-react";
 import type { UserPublicProfile } from "@/lib/api";
 import { AVAILABILITY_META } from "@/components/projects/projectConstants";
@@ -194,39 +195,62 @@ export function TalentCard({
       </div>
 
       {/* フッターアクション */}
-      <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 mt-2 flex-wrap">
-        {user.teams_id ? (
-          <a
-            href={`https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(user.teams_id)}`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 transition-colors border border-transparent dark:border-indigo-800/60"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Teams</span>
-          </a>
-        ) : (
-          <span className="text-xs text-slate-400">Teams未登録</span>
+      <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5 mt-2">
+        {(selectable || user.can_view_career_sheet) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {selectable && (
+              <Link
+                href="/projects?tab=projects"
+                className="text-[11px] bg-slate-50 dark:bg-slate-900/70 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 font-semibold px-2.5 py-1 rounded-md inline-flex items-center gap-1 transition-colors"
+              >
+                <Briefcase className="w-3 h-3" />
+                <span>案件へアサイン</span>
+              </Link>
+            )}
+            <Link
+              href={`/growth?userId=${user.id}`}
+              className="text-[11px] bg-slate-50 dark:bg-slate-900/70 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 font-semibold px-2.5 py-1 rounded-md inline-flex items-center gap-1 transition-colors"
+            >
+              <Target className="w-3 h-3" />
+              <span>1on1・目標</span>
+            </Link>
+          </div>
         )}
 
-        <div className="flex items-center gap-2">
-          {user.can_view_career_sheet && (
-            <Link
-              href={`/career/${user.id}`}
-              className="text-xs bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60 font-bold px-3 py-2 rounded-lg flex items-center gap-1.5 transition-colors"
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          {user.teams_id ? (
+            <a
+              href={`https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(user.teams_id)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 transition-colors border border-transparent dark:border-indigo-800/60"
             >
-              <FileText className="w-3.5 h-3.5" />
-              <span>業務経歴書</span>
-            </Link>
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Teams</span>
+            </a>
+          ) : (
+            <span className="text-xs text-slate-400">Teams未登録</span>
           )}
 
-          <button
-            onClick={() => onSelect(user)}
-            className="text-xs bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white font-medium px-3.5 py-2 rounded-lg flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
-          >
-            <span>詳細・レーダー</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {user.can_view_career_sheet && (
+              <Link
+                href={`/career/${user.id}`}
+                className="text-xs bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60 font-bold px-3 py-2 rounded-lg flex items-center gap-1.5 transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>業務経歴書</span>
+              </Link>
+            )}
+
+            <button
+              onClick={() => onSelect(user)}
+              className="text-xs bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white font-medium px-3.5 py-2 rounded-lg flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
+            >
+              <span>詳細・レーダー</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     </div>

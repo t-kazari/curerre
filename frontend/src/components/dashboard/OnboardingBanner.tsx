@@ -1,21 +1,57 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Compass, CheckCircle2, Circle, ArrowRight, X } from "lucide-react";
 
 interface OnboardingBannerProps {
   hasTargetJobType: boolean;
   checkedSkillsCount: number;
+  userId?: number;
 }
 
 export default function OnboardingBanner({
   hasTargetJobType,
   checkedSkillsCount,
+  userId,
 }: OnboardingBannerProps) {
-  const [isDismissed, setIsDismissed] = useState(false);
+  const storageKey = `currere_onboarding_banner_dismissed_${userId ?? "anon"}`;
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
-  if (isDismissed) return null;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let storedDismissed = false;
+    try {
+      storedDismissed = window.localStorage.getItem(storageKey) === "1";
+    } catch {
+      storedDismissed = false;
+    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setHydratedKey(storageKey);
+      if (storedDismissed) {
+        setDismissedKey(storageKey);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [storageKey]);
+
+  const handleDismiss = () => {
+    setDismissedKey(storageKey);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(storageKey, "1");
+      } catch {
+        // localStorage unavailable (private browsing / quota)
+      }
+    }
+  };
+
+  if (hydratedKey !== storageKey || dismissedKey === storageKey) return null;
 
   const hasSkills = checkedSkillsCount > 0;
 
@@ -81,9 +117,9 @@ export default function OnboardingBanner({
           </Link>
           <button
             type="button"
-            onClick={() => setIsDismissed(true)}
+            onClick={handleDismiss}
             className="p-2 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
-            title="今回は閉じる（次回再表示・ユーザーメニューからも開けます）"
+            title="このバナーを閉じる（ユーザーメニューからも開けます）"
             aria-label="バナーを閉じる"
           >
             <X className="w-4 h-4" />

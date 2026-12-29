@@ -59,6 +59,18 @@ def test_analytics_dashboard_allowed_for_manager():
     scores = [c["contribution_score"] for c in knowledge["top_contributors"]]
     assert scores == sorted(scores, reverse=True)
 
+    # いいね数集計と人気記事・MVPの整合性が取れていること
+    assert knowledge["total_likes"] == sum(
+        c["likes_received"] for c in knowledge["top_contributors"]
+    )
+    assert (
+        sum(a["likes_count"] for a in knowledge["popular_articles"])
+        <= knowledge["total_likes"]
+    )
+    if any(a["likes_count"] > 0 for a in knowledge["popular_articles"]):
+        assert knowledge["total_likes"] > 0
+        assert knowledge["mvp_likes_name"] is not None
+
     print("\n[SUCCESS] Analytics Dashboard API integration test passed successfully!")
     print(f"- Total employees: {org['total_employees']}")
     print(f"- Enrollments: {learning['total_enrollments']}, Completions: {learning['total_completions']}")

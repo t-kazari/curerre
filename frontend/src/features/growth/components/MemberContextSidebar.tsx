@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import {
   Award,
+  Briefcase,
   CalendarClock,
   CheckCircle2,
   Compass,
@@ -141,6 +142,107 @@ export function MemberContextSidebar({
           </div>
         </CardContent>
       </Card>
+
+      {/* 参画案件・稼働状況 */}
+      {((summary.active_projects && summary.active_projects.length > 0) ||
+        summary.total_allocation_pct !== undefined) && (
+        <Card>
+          <CardContent className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+                <Briefcase className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
+                <span>参画案件・稼働状況</span>
+              </div>
+              <Link
+                href="/projects"
+                className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+              >
+                案件管理 →
+              </Link>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="text-fg-secondary font-medium">合算稼働率</span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`font-extrabold tabular-nums ${
+                      (summary.total_allocation_pct ?? 0) > 100
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {summary.total_allocation_pct ?? 0}%
+                  </span>
+                  {(summary.total_allocation_pct ?? 0) > 100 && (
+                    <Badge variant="danger" size="sm">
+                      過負荷
+                    </Badge>
+                  )}
+                  {summary.has_releasing_soon_project && (
+                    <Badge variant="warning" size="sm">
+                      終了間近
+                    </Badge>
+                  )}
+                </div>
+              </div>
+              <div className="w-full h-2 rounded-full bg-canvas-subtle overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    (summary.total_allocation_pct ?? 0) > 100
+                      ? "bg-rose-500"
+                      : (summary.total_allocation_pct ?? 0) === 100
+                      ? "bg-emerald-500"
+                      : (summary.total_allocation_pct ?? 0) > 0
+                      ? "bg-amber-500"
+                      : "bg-slate-300 dark:bg-slate-600"
+                  }`}
+                  style={{
+                    width: `${Math.min(100, Math.max(0, summary.total_allocation_pct ?? 0))}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {summary.active_projects && summary.active_projects.length > 0 ? (
+              <div className="space-y-1.5">
+                {summary.active_projects.map((proj) => (
+                  <div
+                    key={proj.assignment_id}
+                    className="p-2.5 rounded-xl bg-canvas-subtle border border-border-subtle space-y-1"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground leading-snug">
+                        {proj.project_name}
+                      </span>
+                      <span className="text-[11px] font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums shrink-0">
+                        {proj.allocation_percentage}%
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-fg-secondary">
+                      {proj.account_name && <span>{proj.account_name}</span>}
+                      {proj.account_name && proj.role_name && <span>/</span>}
+                      {proj.role_name && <span>{proj.role_name}</span>}
+                      {proj.end_date && (
+                        <span className="text-fg-muted">〜{proj.end_date}</span>
+                      )}
+                      {proj.is_releasing_soon && (
+                        <Badge variant="warning" size="sm">
+                          終了間近
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-fg-muted italic">
+                現在稼働中の参画案件はありません。
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* 目標達成率 & 1on1 状況サマリ */}
       <Card>

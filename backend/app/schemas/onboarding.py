@@ -83,6 +83,10 @@ class NextActionRoleSummary(BaseModel):
     incomplete_onboarding_subordinates_count: int = 0
     draft_courses_count: int = 0
     pending_drafts_count: int = 0
+    pending_endorsements_count: int = 0
+    overloaded_members_count: int = 0
+    releasing_soon_count: int = 0
+    unassigned_supervisor_users_count: int = 0
 
 
 class NextActionsResponse(BaseModel):

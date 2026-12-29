@@ -45,11 +45,11 @@ export function KnowledgeAnalyticsTab({ knw }: KnowledgeAnalyticsTabProps) {
           </p>
         </div>
 
-        {/* MVP 2: 最多LGTM */}
+        {/* MVP 2: 最多いいね */}
         <div className="bg-gradient-to-br from-rose-50 to-pink-50 dark:from-rose-950/60 dark:to-pink-950/50 p-5 rounded-2xl border border-rose-100 dark:border-rose-800/60 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-bold text-rose-700 dark:text-rose-300 bg-white/80 dark:bg-slate-800/80 px-2.5 py-0.5 rounded-full border border-rose-200 dark:border-rose-800">
-              最多LGTM賞（高品質発信）
+              最多いいね賞（高品質発信）
             </span>
             <Flame className="w-5 h-5 text-rose-500 dark:text-rose-400" />
           </div>
@@ -199,7 +199,7 @@ export function KnowledgeAnalyticsTab({ knw }: KnowledgeAnalyticsTabProps) {
             <span>全社ナレッジ貢献度ランキング</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            全社員の投稿実績、スニペット共有数、同僚からのいいね数および総合貢献スコア一覧
+            全社員の投稿実績、スニペット共有数、同僚からのいいね数および総合貢献スコア一覧（※同点時は獲得いいね数・記事投稿数・総閲覧数の順で順位を決定）
           </p>
         </div>
 

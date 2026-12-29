@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -60,11 +60,34 @@ const CATEGORY_META: Record<GoalCategory, { label: string; variant: BadgeVariant
   other: { label: "その他", variant: "default" },
 };
 
-const STATUS_META: Record<GoalStatus, { label: string; variant: BadgeVariant }> = {
-  not_started: { label: "未着手", variant: "default" },
-  in_progress: { label: "進行中", variant: "info" },
-  achieved: { label: "達成", variant: "success" },
-  paused: { label: "保留", variant: "warning" },
+const STATUS_META: Record<
+  GoalStatus,
+  { label: string; variant: BadgeVariant; selectClassName: string }
+> = {
+  not_started: {
+    label: "未着手",
+    variant: "default",
+    selectClassName:
+      "border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300",
+  },
+  in_progress: {
+    label: "進行中",
+    variant: "info",
+    selectClassName:
+      "border-sky-200/80 dark:border-sky-800/60 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300",
+  },
+  achieved: {
+    label: "達成",
+    variant: "success",
+    selectClassName:
+      "border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300",
+  },
+  paused: {
+    label: "保留",
+    variant: "warning",
+    selectClassName:
+      "border-amber-200/80 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300",
+  },
 };
 
 const PERIOD_PRESETS = ["2026 Q4", "2027 Q1", "2026 下期", "2027 上期"];
@@ -108,6 +131,17 @@ export function GoalsTab({
   onDeleteGoal,
 }: GoalsTabProps) {
   const { showToast } = useToast();
+
+  const periodLabelId = useId();
+  const categoryId = useId();
+  const statusId = useId();
+  const titleId = useId();
+  const descriptionId = useId();
+  const dueDateId = useId();
+  const targetSkillId = useId();
+  const targetCourseId = useId();
+  const progressPctId = useId();
+  const krHeadingId = useId();
 
   const [periodFilter, setPeriodFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -446,7 +480,15 @@ export function GoalsTab({
           {filteredGoals.map((goal) => {
             const categoryMeta = CATEGORY_META[goal.category] ?? CATEGORY_META.other;
             const statusMeta = STATUS_META[goal.status] ?? STATUS_META.in_progress;
-            const currentProgress = draftProgress[goal.id] ?? goal.progress_pct;
+            const currentProgress = Math.min(
+              100,
+              Math.max(0, draftProgress[goal.id] ?? goal.progress_pct)
+            );
+            const isComplete = currentProgress >= 100;
+            const fillColor = isComplete ? "#10b981" : "#6366f1";
+            const hasDraftChange =
+              draftProgress[goal.id] !== undefined &&
+              draftProgress[goal.id] !== goal.progress_pct;
             const isBusy = busyGoalId === goal.id;
             const doneKrCount = goal.key_results.filter((kr) => kr.done).length;
 
@@ -462,9 +504,6 @@ export function GoalsTab({
                         </Badge>
                         <Badge variant={categoryMeta.variant} size="sm">
                           {categoryMeta.label}
-                        </Badge>
-                        <Badge variant={statusMeta.variant} size="sm" dot>
-                          {statusMeta.label}
                         </Badge>
                         {goal.due_date && (
                           <span className="inline-flex items-center gap-1 text-[11px] text-fg-muted">
@@ -491,7 +530,7 @@ export function GoalsTab({
                           void handleStatusChange(goal, e.target.value as GoalStatus)
                         }
                         aria-label="目標ステータス変更"
-                        className="px-2 py-1 rounded-lg border border-border-subtle bg-surface-card text-[11px] font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/40 cursor-pointer disabled:opacity-60 transition-colors ${statusMeta.selectClassName}`}
                       >
                         <option value="not_started">未着手</option>
                         <option value="in_progress">進行中</option>
@@ -545,25 +584,21 @@ export function GoalsTab({
                     </div>
                   )}
 
-                  {/* 進捗バー & スライダー */}
+                  {/* 進捗スライダー */}
                   <div className="p-3 rounded-xl bg-canvas-subtle border border-border-subtle space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-fg-secondary">進捗率</span>
-                      <span className="font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                      <span
+                        className={`font-extrabold tabular-nums ${
+                          isComplete
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-indigo-600 dark:text-indigo-400"
+                        }`}
+                      >
                         {currentProgress}%
                       </span>
                     </div>
-                    <div className="w-full h-2 rounded-full bg-surface-card overflow-hidden border border-border-subtle">
-                      <div
-                        className={`h-full rounded-full transition-all duration-200 ${
-                          currentProgress >= 100
-                            ? "bg-emerald-500"
-                            : "bg-indigo-600 dark:bg-indigo-500"
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(0, currentProgress))}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center gap-3 pt-0.5">
+                    <div className="flex items-center gap-3">
                       <input
                         type="range"
                         min={0}
@@ -571,7 +606,7 @@ export function GoalsTab({
                         step={5}
                         disabled={isBusy}
                         value={currentProgress}
-                        aria-label={`${goal.title} の進捗スライダー`}
+                        aria-label={`${goal.title} の進捗率 (${currentProgress}%)`}
                         onChange={(e) =>
                           setDraftProgress((prev) => ({
                             ...prev,
@@ -581,19 +616,25 @@ export function GoalsTab({
                         onMouseUp={() => void handleCommitProgressSlider(goal)}
                         onTouchEnd={() => void handleCommitProgressSlider(goal)}
                         onKeyUp={() => void handleCommitProgressSlider(goal)}
-                        className="flex-1 accent-indigo-600 dark:accent-indigo-400 cursor-pointer"
+                        style={{
+                          background: `linear-gradient(to right, ${fillColor} 0%, ${fillColor} ${currentProgress}%, var(--border-highlight) ${currentProgress}%, var(--border-highlight) 100%)`,
+                        }}
+                        className={`flex-1 h-2.5 appearance-none rounded-full cursor-pointer disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:shadow-sm [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:shadow-sm ${
+                          isComplete
+                            ? "[&::-webkit-slider-thumb]:border-emerald-500 [&::-moz-range-thumb]:border-emerald-500"
+                            : "[&::-webkit-slider-thumb]:border-indigo-600 dark:[&::-webkit-slider-thumb]:border-indigo-400 [&::-moz-range-thumb]:border-indigo-600 dark:[&::-moz-range-thumb]:border-indigo-400"
+                        }`}
                       />
-                      {draftProgress[goal.id] !== undefined &&
-                        draftProgress[goal.id] !== goal.progress_pct && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            loading={isBusy}
-                            onClick={() => void handleCommitProgressSlider(goal)}
-                          >
-                            反映
-                          </Button>
-                        )}
+                      {hasDraftChange && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={isBusy}
+                          onClick={() => void handleCommitProgressSlider(goal)}
+                        >
+                          反映
+                        </Button>
+                      )}
                     </div>
                   </div>
 
@@ -684,10 +725,11 @@ export function GoalsTab({
         <form id="goal-form" onSubmit={(e) => void handleSubmitForm(e)} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-foreground">
+              <label htmlFor={periodLabelId} className="block text-xs font-bold text-foreground">
                 対象期 <span className="text-rose-500">*</span>
               </label>
               <input
+                id={periodLabelId}
                 type="text"
                 required
                 value={form.period_label}
@@ -711,8 +753,9 @@ export function GoalsTab({
 
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-foreground">カテゴリ</label>
+                <label htmlFor={categoryId} className="block text-xs font-bold text-foreground">カテゴリ</label>
                 <select
+                  id={categoryId}
                   value={form.category}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, category: e.target.value as GoalCategory }))
@@ -727,8 +770,9 @@ export function GoalsTab({
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-foreground">ステータス</label>
+                <label htmlFor={statusId} className="block text-xs font-bold text-foreground">ステータス</label>
                 <select
+                  id={statusId}
                   value={form.status}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, status: e.target.value as GoalStatus }))
@@ -745,34 +789,37 @@ export function GoalsTab({
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-foreground">
+            <label htmlFor={titleId} className="block text-xs font-bold text-foreground">
               目標タイトル (Objective) <span className="text-rose-500">*</span>
             </label>
             <input
+              id={titleId}
               type="text"
               required
               value={form.title}
               onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-              placeholder="例: Cloud Run / Docker を活用した本番運用スキルを習得する"
+              placeholder="例: Cloud Run 本番運用の標準化 / 提案書テンプレート整備による営業効率化"
               className="w-full px-3 py-2 rounded-xl border border-border-subtle bg-surface-card text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-foreground">詳細メモ</label>
+            <label htmlFor={descriptionId} className="block text-xs font-bold text-foreground">詳細メモ</label>
             <textarea
+              id={descriptionId}
               rows={2}
               value={form.description}
               onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-              placeholder="背景・達成イメージ・期待値などを記入"
+              placeholder="背景・達成イメージ・期待値などを記入（例: 月次締め工数削減・顧客フォロー標準化・技術習得など）"
               className="w-full px-3 py-2 rounded-xl border border-border-subtle bg-surface-card text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-foreground">目標期限</label>
+              <label htmlFor={dueDateId} className="block text-xs font-bold text-foreground">目標期限</label>
               <input
+                id={dueDateId}
                 type="date"
                 value={form.due_date}
                 onChange={(e) => setForm((p) => ({ ...p, due_date: e.target.value }))}
@@ -781,8 +828,9 @@ export function GoalsTab({
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-foreground">紐付けスキル</label>
+              <label htmlFor={targetSkillId} className="block text-xs font-bold text-foreground">紐付けスキル</label>
               <select
+                id={targetSkillId}
                 value={form.target_skill_id}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, target_skill_id: e.target.value }))
@@ -799,10 +847,11 @@ export function GoalsTab({
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-foreground">
+              <label htmlFor={targetCourseId} className="block text-xs font-bold text-foreground">
                 紐付け学習コース
               </label>
               <select
+                id={targetCourseId}
                 value={form.target_course_id}
                 onChange={(e) =>
                   setForm((p) => ({ ...p, target_course_id: e.target.value }))
@@ -822,12 +871,13 @@ export function GoalsTab({
           {/* 進捗率 */}
           <div className="p-3 rounded-xl bg-canvas-subtle border border-border-subtle space-y-1.5">
             <div className="flex items-center justify-between text-xs font-bold">
-              <span className="text-foreground">進捗率</span>
+              <label htmlFor={progressPctId} className="text-foreground">進捗率</label>
               <span className="text-indigo-600 dark:text-indigo-400 tabular-nums">
                 {form.progress_pct}%
               </span>
             </div>
             <input
+              id={progressPctId}
               type="range"
               min={0}
               max={100}
@@ -841,11 +891,11 @@ export function GoalsTab({
           </div>
 
           {/* Key Results エディタ */}
-          <div className="space-y-2.5">
+          <div role="group" aria-labelledby={krHeadingId} className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-foreground">
+              <span id={krHeadingId} className="text-xs font-bold text-foreground">
                 Key Results (成果指標)
-              </label>
+              </span>
               <div className="flex items-center gap-2">
                 {form.key_results.length > 0 && (
                   <Button
@@ -880,8 +930,12 @@ export function GoalsTab({
                     key={idx}
                     className="p-2.5 rounded-xl bg-canvas-subtle border border-border-subtle grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
                   >
-                    <label className="sm:col-span-1 flex items-center justify-center cursor-pointer">
+                    <label
+                      htmlFor={`${krHeadingId}-done-${idx}`}
+                      className="sm:col-span-1 flex items-center justify-center cursor-pointer"
+                    >
                       <input
+                        id={`${krHeadingId}-done-${idx}`}
                         type="checkbox"
                         checked={kr.done}
                         onChange={(e) =>
@@ -897,7 +951,7 @@ export function GoalsTab({
                       onChange={(e) =>
                         handleUpdateKeyResultField(idx, "title", e.target.value)
                       }
-                      placeholder="例: Cloud Run 構築コースを修了しクイズ合格"
+                      placeholder="例: 提案書テンプレート整備・月次締め手順書化 / 構築コース修了"
                       className="sm:col-span-6 px-2.5 py-1.5 rounded-lg border border-border-subtle bg-surface-card text-xs text-foreground"
                     />
                     <input

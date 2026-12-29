@@ -333,7 +333,10 @@ def get_analytics_dashboard(db: Session) -> schemas.AnalyticsDashboardResponse:
 
     total_articles = len(articles)
     total_snippets = len(snippets)
-    total_likes = db.query(models.ArticleLike).count()
+    article_effective_likes: Dict[int, int] = {
+        a.id: max(a.likes_count or 0, len(a.likes)) for a in articles
+    }
+    total_likes = sum(article_effective_likes.values())
     total_views = sum(a.views_count for a in articles)
 
     # ユーザーごとのナレッジ集計
@@ -341,9 +344,10 @@ def get_analytics_dashboard(db: Session) -> schemas.AnalyticsDashboardResponse:
     user_views_count: Dict[int, int] = {}
     user_likes_received: Dict[int, int] = {}
     for a in articles:
+        effective_likes = article_effective_likes[a.id]
         user_article_count[a.author_id] = user_article_count.get(a.author_id, 0) + 1
         user_views_count[a.author_id] = user_views_count.get(a.author_id, 0) + a.views_count
-        user_likes_received[a.author_id] = user_likes_received.get(a.author_id, 0) + len(a.likes)
+        user_likes_received[a.author_id] = user_likes_received.get(a.author_id, 0) + effective_likes
 
     user_snippet_count: Dict[int, int] = {}
     for s in snippets:
@@ -379,14 +383,18 @@ def get_analytics_dashboard(db: Session) -> schemas.AnalyticsDashboardResponse:
     for idx, c in enumerate(contributors):
         c.rank = idx + 1
 
-    popular_articles_sorted = sorted(articles, key=lambda a: (a.likes_count, a.views_count), reverse=True)[:10]
+    popular_articles_sorted = sorted(
+        articles,
+        key=lambda a: (article_effective_likes[a.id], a.views_count),
+        reverse=True,
+    )[:10]
     popular_articles = [
         schemas.KnowledgeArticlePopular(
             id=a.id,
             title=a.title,
             author_name=a.author.name if a.author else "不明",
             skill_name=a.skill.name if a.skill else None,
-            likes_count=a.likes_count,
+            likes_count=article_effective_likes[a.id],
             views_count=a.views_count,
             created_at=a.created_at,
         )

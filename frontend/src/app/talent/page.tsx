@@ -75,6 +75,7 @@ function TalentSearchContent() {
       <TalentDetailModal
         activeUser={vm.activeUser}
         currentUserId={vm.currentUser?.id}
+        isManagerRole={vm.isManagerRole}
         categories={vm.categories}
         onClose={() => vm.setActiveUser(null)}
         onOpenGratitudeModal={() => vm.setIsGratitudeModalOpen(true)}
@@ -99,6 +100,9 @@ function TalentSearchContent() {
           format={vm.bundleFormat}
           masked={vm.bundleMasked}
           isExporting={vm.isExportingBundle}
+          activeProjects={vm.activeProjects}
+          targetProjectId={vm.targetProjectId}
+          onChangeTargetProjectId={vm.setTargetProjectId}
           onClear={vm.clearSelectedUsers}
           onChangeFormat={vm.setBundleFormat}
           onToggleMasked={() => vm.setBundleMasked((prev) => !prev)}

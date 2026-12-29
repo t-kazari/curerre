@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import type { MemberUtilizationSummary } from "@/lib/api";
+import { getRoleMeta } from "@/lib/auth/rbac";
 import {
   AVAILABILITY_META,
   IMPORTANCE_META,
@@ -64,7 +65,7 @@ export function WorkloadTab({
                     )}
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    {m.department || "未設定"} / {m.role} / {m.email}
+                    {m.department || "未設定"} / {getRoleMeta(m.role).label} / {m.email}
                   </p>
                 </div>
                 <Link
@@ -142,6 +143,21 @@ export function WorkloadTab({
                   })}
                 </div>
               )}
+
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-end gap-2">
+                <Link
+                  href={`/growth?userId=${m.user_id}`}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition-colors"
+                >
+                  1on1・目標
+                </Link>
+                <Link
+                  href={`/talent?q=${encodeURIComponent(m.user_name)}`}
+                  className="px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 transition-colors"
+                >
+                  タレント検索
+                </Link>
+              </div>
             </div>
           );
         })}

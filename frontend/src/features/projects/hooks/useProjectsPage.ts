@@ -27,6 +27,27 @@ import {
 } from "@/lib/api";
 import type { ManagerTabKey } from "../constants";
 
+const VALID_MANAGER_TABS: readonly ManagerTabKey[] = [
+  "accounts",
+  "projects",
+  "members",
+  "releasing",
+];
+
+function readInitialTabFromUrl(): ManagerTabKey {
+  if (typeof window === "undefined") return "accounts";
+  const tab = new URLSearchParams(window.location.search).get("tab");
+  if (tab && (VALID_MANAGER_TABS as readonly string[]).includes(tab)) {
+    return tab as ManagerTabKey;
+  }
+  return "accounts";
+}
+
+function readInitialAvailFromUrl(): string {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("avail") || "";
+}
+
 export interface ProjectsConfirmState {
   title: string;
   description: string;
@@ -50,7 +71,7 @@ export function useProjectsPage() {
   const [error, setError] = useState<string | null>(null);
 
   // 管理画面タブ & フィルタ
-  const [activeTab, setActiveTabState] = useState<ManagerTabKey>("accounts");
+  const [activeTab, setActiveTabState] = useState<ManagerTabKey>(readInitialTabFromUrl);
   const [keyword, setKeywordState] = useState("");
   const [filterAccountImportance, setFilterAccountImportanceState] = useState("");
   const [filterAccountId, setFilterAccountIdState] = useState<string>("");
@@ -58,7 +79,7 @@ export function useProjectsPage() {
   const [filterStatus, setFilterStatusState] = useState("");
   const [filterContractType, setFilterContractTypeState] = useState("");
   const [filterSkillId, setFilterSkillIdState] = useState<string>("");
-  const [memberFilterAvail, setMemberFilterAvail] = useState<string>("");
+  const [memberFilterAvail, setMemberFilterAvail] = useState<string>(readInitialAvailFromUrl);
   const [expandedAccounts, setExpandedAccounts] = useState<Record<number, boolean>>({});
   const [expandedProjects, setExpandedProjects] = useState<Record<number, boolean>>({});
 
@@ -101,12 +122,30 @@ export function useProjectsPage() {
     }
   }, [isAuthLoading, isAuthenticated, router]);
 
+  // URL クエリ同期（tab / avail）
+  useEffect(() => {
+    if (typeof window === "undefined" || !isManagerRole) return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", activeTab);
+    if (activeTab === "members" && memberFilterAvail) {
+      params.set("avail", memberFilterAvail);
+    } else {
+      params.delete("avail");
+    }
+    const query = params.toString();
+    const nextUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [activeTab, memberFilterAvail, isManagerRole]);
+
   const applyManagerData = useCallback(
     (
       dashRes: ProjectDashboardResponse,
       accountsRes: AccountItem[],
       catsRes: { skills?: Skill[] }[],
-      usersRes: SupervisorSimple[]
+      usersRes: SupervisorSimple[],
+      hasKeyword = false
     ) => {
       setDashboard(dashRes);
       setAllAccounts(accountsRes);
@@ -116,7 +155,9 @@ export function useProjectsPage() {
         const next = { ...prev };
         for (const acc of dashRes.accounts || []) {
           if (next[acc.id] === undefined) {
-            next[acc.id] = acc.active_project_count > 0 || acc.project_count > 0;
+            next[acc.id] = hasKeyword
+              ? acc.active_project_count > 0 || acc.project_count > 0
+              : false;
           }
         }
         return next;
@@ -158,7 +199,13 @@ export function useProjectsPage() {
           fetchSkillCategories(),
           fetchUsers(),
         ]);
-        applyManagerData(dashRes, accountsRes, catsRes, usersRes);
+        applyManagerData(
+          dashRes,
+          accountsRes,
+          catsRes,
+          usersRes,
+          keyword.trim().length > 0
+        );
       } else {
         const myRes = await fetchMyProjectsApi(currentUser.id);
         setMyProjects(myRes);
@@ -212,7 +259,13 @@ export function useProjectsPage() {
           ]);
           if (!cancelled) {
             setError(null);
-            applyManagerData(dashRes, accountsRes, catsRes, usersRes);
+            applyManagerData(
+              dashRes,
+              accountsRes,
+              catsRes,
+              usersRes,
+              keyword.trim().length > 0
+            );
           }
         } else {
           const myRes = await fetchMyProjectsApi(viewerId);
@@ -296,6 +349,56 @@ export function useProjectsPage() {
   const toggleAccountExpanded = (accountId: number) => {
     setExpandedAccounts((prev) => ({ ...prev, [accountId]: !prev[accountId] }));
   };
+
+  const expandAllAccounts = useCallback(() => {
+    setExpandedAccounts(() => {
+      const next: Record<number, boolean> = {};
+      for (const acc of dashboard?.accounts || []) {
+        next[acc.id] = true;
+      }
+      return next;
+    });
+  }, [dashboard?.accounts]);
+
+  const collapseAllAccounts = useCallback(() => {
+    setExpandedAccounts(() => {
+      const next: Record<number, boolean> = {};
+      for (const acc of dashboard?.accounts || []) {
+        next[acc.id] = false;
+      }
+      return next;
+    });
+  }, [dashboard?.accounts]);
+
+  const clearProjectFilters = useCallback(() => {
+    setLoading(true);
+    setKeywordState("");
+    setFilterAccountIdState("");
+    setFilterAccountImportanceState("");
+    setFilterImportanceState("");
+    setFilterStatusState("");
+    setFilterContractTypeState("");
+    setFilterSkillIdState("");
+  }, []);
+
+  const jumpFromKpi = useCallback(
+    (
+      tab: ManagerTabKey,
+      opts?: { status?: string; importance?: string; avail?: string }
+    ) => {
+      setLoading(true);
+      setKeywordState("");
+      setFilterAccountIdState("");
+      setFilterAccountImportanceState("");
+      setFilterImportanceState(opts?.importance ?? "");
+      setFilterStatusState(opts?.status ?? "");
+      setFilterContractTypeState("");
+      setFilterSkillIdState("");
+      setMemberFilterAvail(opts?.avail ?? "");
+      setActiveTabState(tab);
+    },
+    []
+  );
 
   const toggleProjectExpanded = (projectId: number) => {
     setExpandedProjects((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
@@ -511,6 +614,10 @@ export function useProjectsPage() {
     expandedAccounts,
     setExpandedAccounts,
     toggleAccountExpanded,
+    expandAllAccounts,
+    collapseAllAccounts,
+    clearProjectFilters,
+    jumpFromKpi,
     expandedProjects,
     toggleProjectExpanded,
     accountModalOpen,

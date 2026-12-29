@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
 import { useDebounce } from "@/hooks/useDebounce";
+import { readUrlQueryParam, updateUrlQueryParams } from "@/hooks/useUrlQueryState";
 import { isAdmin } from "@/lib/auth/rbac";
 import { getErrorMessage } from "@/lib/errors";
 import {
@@ -29,7 +30,12 @@ export function useAdminAuditLogs() {
   const { showToast } = useToast();
   const authorized = isAdmin(currentUser);
 
-  const [filters, setFiltersState] = useState<AuditLogFilters>(INITIAL_FILTERS);
+  const [filters, setFiltersState] = useState<AuditLogFilters>(() => ({
+    ...INITIAL_FILTERS,
+    keyword: readUrlQueryParam("keyword") ?? "",
+    action: readUrlQueryParam("action") ?? "",
+    targetEntity: readUrlQueryParam("target_entity") ?? "",
+  }));
   const debouncedKeyword = useDebounce(filters.keyword, 250);
   const [page, setPage] = useState(0);
 
@@ -41,11 +47,21 @@ export function useAdminAuditLogs() {
   const setFilters = useCallback((next: AuditLogFilters) => {
     setFiltersState(next);
     setPage(0);
+    updateUrlQueryParams({
+      keyword: next.keyword || null,
+      action: next.action || null,
+      target_entity: next.targetEntity || null,
+    });
   }, []);
 
   const resetFilters = useCallback(() => {
     setFiltersState(INITIAL_FILTERS);
     setPage(0);
+    updateUrlQueryParams({
+      keyword: null,
+      action: null,
+      target_entity: null,
+    });
   }, []);
 
   const buildParams = useCallback(

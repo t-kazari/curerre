@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
+import { useUrlQueryState } from "@/hooks/useUrlQueryState";
 import { isManagerOrAdmin } from "@/lib/auth/rbac";
 import { getErrorMessage } from "@/lib/errors";
 import {
@@ -50,12 +51,26 @@ import type {
   AdminMastersConfirmState,
 } from "../types";
 
+function isValidAdminMastersTab(value: string): value is AdminMastersTab {
+  return (
+    value === "departments" ||
+    value === "certifications" ||
+    value === "tracks" ||
+    value === "study-groups" ||
+    value === "options"
+  );
+}
+
 export function useAdminMasters() {
   const { currentUser } = useCurrentUser();
   const { showToast } = useToast();
   const isAuthorized = isManagerOrAdmin(currentUser);
 
-  const [activeTab, setActiveTab] = useState<AdminMastersTab>("departments");
+  const [activeTab, setActiveTab] = useUrlQueryState<AdminMastersTab>(
+    "tab",
+    "departments",
+    isValidAdminMastersTab
+  );
   const [optionCategory, setOptionCategory] =
     useState<MasterOptionCategoryKey>("project_phase");
   const [loading, setLoading] = useState(true);

@@ -202,6 +202,8 @@ export default function NotificationBell() {
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         aria-label="通知"
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
         className={`relative p-2 rounded-xl transition-all cursor-pointer ${
           isOpen
             ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-inner"
@@ -256,10 +258,11 @@ export default function NotificationBell() {
               </div>
             ) : (
               notifications.map((item) => (
-                <div
+                <button
                   key={item.id}
-                  onClick={() => handleItemClick(item)}
-                  className={`px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer group ${
+                  type="button"
+                  onClick={() => void handleItemClick(item)}
+                  className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer group ${
                     !item.is_read
                       ? "bg-blue-50/40 dark:bg-indigo-950/30 hover:bg-blue-50/70 dark:hover:bg-indigo-950/50"
                       : "hover:bg-slate-50 dark:hover:bg-slate-800/60 bg-white dark:bg-[#161d2d]"
@@ -302,7 +305,7 @@ export default function NotificationBell() {
                   {!item.is_read && (
                     <div className="w-2 h-2 rounded-full bg-blue-600 dark:bg-indigo-500 shrink-0 self-center" />
                   )}
-                </div>
+                </button>
               ))
             )}
           </div>

@@ -32,6 +32,8 @@ interface AccountTreeTabProps {
   expandedProjects: Record<number, boolean>;
   onToggleAccountExpanded: (accountId: number) => void;
   onToggleProjectExpanded: (projectId: number) => void;
+  onExpandAllAccounts?: () => void;
+  onCollapseAllAccounts?: () => void;
   onNewAccount: () => void;
   onEditAccount: (acc: AccountItem) => void;
   onDeleteAccount: (acc: AccountItem) => void;
@@ -55,6 +57,8 @@ export function AccountTreeTab({
   expandedProjects,
   onToggleAccountExpanded,
   onToggleProjectExpanded,
+  onExpandAllAccounts,
+  onCollapseAllAccounts,
   onNewAccount,
   onEditAccount,
   onDeleteAccount,
@@ -69,8 +73,8 @@ export function AccountTreeTab({
   return (
     <div className="space-y-4">
       {/* フィルタバー */}
-      <div className="p-4 rounded-2xl bg-white dark:bg-[#121824] border border-slate-200/80 dark:border-slate-800 shadow-2xs grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-        <div className="relative sm:col-span-2">
+      <div className="p-4 rounded-2xl bg-white dark:bg-[#121824] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col lg:flex-row lg:items-center gap-3 text-xs">
+        <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
@@ -83,7 +87,7 @@ export function AccountTreeTab({
         <select
           value={filterAccountImportance}
           onChange={(e) => onChangeFilterAccountImportance(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 lg:w-52 shrink-0"
         >
           <option value="">すべてのアカウント重要度</option>
           {Object.entries(IMPORTANCE_META).map(([k, v]) => (
@@ -92,6 +96,30 @@ export function AccountTreeTab({
             </option>
           ))}
         </select>
+        {(onExpandAllAccounts || onCollapseAllAccounts) && (
+          <div className="flex items-center gap-2 shrink-0">
+            {onExpandAllAccounts && (
+              <button
+                type="button"
+                onClick={onExpandAllAccounts}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+                <span>すべて展開</span>
+              </button>
+            )}
+            {onCollapseAllAccounts && (
+              <button
+                type="button"
+                onClick={onCollapseAllAccounts}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <ChevronUp className="w-3.5 h-3.5" />
+                <span>すべて折りたたむ</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {loading ? (

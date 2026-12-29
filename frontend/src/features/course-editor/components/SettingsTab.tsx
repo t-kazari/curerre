@@ -79,7 +79,7 @@ export function SettingsTab({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
       {/* 左ペイン: 入力フォーム (7/12) */}
       <div className="lg:col-span-7 bg-white dark:bg-[#121824] rounded-2xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-6">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">コース基本設定</h3>
           <button
             type="button"
@@ -94,28 +94,28 @@ export function SettingsTab({
 
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">コースタイトル</label>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">コースタイトル</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-semibold"
+              className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-semibold"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">学習目標・概要</label>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">学習目標・概要</label>
             <textarea
               rows={4}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">所属ラーニングトラック</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">所属ラーニングトラック</label>
               <select
                 value={trackId || ""}
                 onChange={(e) => setTrackId(e.target.value ? Number(e.target.value) : undefined)}
@@ -131,7 +131,7 @@ export function SettingsTab({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">関連スキル (Skill)</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">関連スキル (Skill)</label>
               <select
                 value={skillId || ""}
                 onChange={(e) => {
@@ -171,7 +171,7 @@ export function SettingsTab({
                           : lvl === "intermediate"
                           ? "bg-blue-600 text-white shadow-xs"
                           : "bg-red-600 text-white shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
                     }`}
                   >
                     {lvl === "beginner" ? "初級" : lvl === "intermediate" ? "中級" : "上級"}
@@ -181,7 +181,7 @@ export function SettingsTab({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">想定所要時間 (分)</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">想定所要時間 (分)</label>
               <input
                 type="number"
                 min={5}
@@ -196,7 +196,7 @@ export function SettingsTab({
 
           {/* コース修了時スキル連動 */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               修了時自動チェック項目 (Linked Skill Item)
             </label>
             <select
@@ -212,34 +212,34 @@ export function SettingsTab({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-slate-400 mt-1">
+            <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
               受講生がクイズに合格してコースを修了した際、このスキル項目が自動でチェックされレベル昇格判定が実行されます。
             </p>
           </div>
         </div>
 
         {/* 認定バッジ設定カード */}
-        <div className="pt-4 border-t border-slate-100 space-y-4">
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Award className="w-4 h-4 text-amber-500" />
-              <span className="text-xs font-bold text-slate-800">社内認定バッジの設定</span>
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">社内認定バッジの設定</span>
             </div>
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={hasBadge}
                 onChange={(e) => setHasBadge(e.target.checked)}
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                className="rounded border-slate-300 dark:border-slate-600 dark:bg-slate-900 text-indigo-600 focus:ring-indigo-500"
               />
               <span>修了時にバッジを授与する</span>
             </label>
           </div>
 
           {hasBadge && (
-            <div className="bg-amber-50/50 border border-amber-200/70 rounded-2xl p-4 space-y-3 animate-in fade-in">
+            <div className="bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/70 rounded-2xl p-4 space-y-3 animate-in fade-in">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">バッジ名</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">バッジ名</label>
                 <input
                   type="text"
                   value={badgeName}
@@ -251,7 +251,7 @@ export function SettingsTab({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">バッジTier (格付け)</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">バッジTier (格付け)</label>
                   <select
                     value={badgeTier}
                     onChange={(e) => setBadgeTier(e.target.value as BadgeTier)}
@@ -264,7 +264,7 @@ export function SettingsTab({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">アイコン種別</label>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">アイコン種別</label>
                   <select
                     value={badgeIcon}
                     onChange={(e) => setBadgeIcon(e.target.value)}
@@ -280,7 +280,7 @@ export function SettingsTab({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">認定基準・説明文</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">認定基準・説明文</label>
                 <textarea
                   rows={2}
                   value={badgeDesc}
@@ -296,12 +296,12 @@ export function SettingsTab({
 
       {/* 右ペイン: リアルタイム受講カードプレビュー (5/12) */}
       <div className="lg:col-span-5 sticky top-32 space-y-3">
-        <div className="flex items-center justify-between text-xs font-bold text-slate-500 px-1">
+        <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 px-1">
           <span className="flex items-center gap-1.5">
-            <Eye className="w-4 h-4 text-indigo-600" />
+            <Eye className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             受講生画面カード・リアルタイムプレビュー
           </span>
-          <span className="text-[10px] text-slate-400">（/courses での表示）</span>
+          <span className="text-[10px] text-slate-400 dark:text-slate-500">（/courses での表示）</span>
         </div>
 
         {/* 受講カードモック */}
@@ -310,24 +310,24 @@ export function SettingsTab({
             <span
               className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                 difficulty === "beginner"
-                  ? "bg-green-50 text-green-700 border border-green-200"
+                  ? "bg-green-50 dark:bg-green-950/60 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800"
                   : difficulty === "intermediate"
-                  ? "bg-blue-50 text-blue-700 border border-blue-200"
-                  : "bg-red-50 text-red-700 border border-red-200"
+                  ? "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                  : "bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800"
               }`}
             >
               {difficulty === "beginner" ? "初級" : difficulty === "intermediate" ? "中級" : "上級"}
             </span>
 
-            <div className="flex items-center gap-1 text-slate-500 text-xs">
+            <div className="flex items-center gap-1 text-slate-500 dark:text-slate-400 text-xs">
               <Clock className="w-3.5 h-3.5" />
               <span>約 {estimatedMinutes} 分</span>
             </div>
           </div>
 
           <div>
-            <h4 className="text-base font-bold text-slate-900 leading-snug">{title || "コースタイトル"}</h4>
-            <p className="text-xs text-slate-500 line-clamp-2 mt-1.5 leading-relaxed">
+            <h4 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-snug">{title || "コースタイトル"}</h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-1.5 leading-relaxed">
               {description || "コース概要がここに入ります。"}
             </p>
           </div>
@@ -336,10 +336,10 @@ export function SettingsTab({
             <div
               className={`rounded-xl p-3 border flex items-center gap-3 ${
                 badgeTier === "gold"
-                  ? "bg-gradient-to-r from-amber-50 to-yellow-50 border-amber-200"
+                  ? "bg-gradient-to-r from-amber-50 to-yellow-50 dark:from-amber-950/50 dark:to-yellow-950/40 border-amber-200 dark:border-amber-800"
                   : badgeTier === "silver"
-                  ? "bg-gradient-to-r from-slate-50 to-gray-100 border-slate-200"
-                  : "bg-gradient-to-r from-amber-50/50 to-orange-50 border-amber-200"
+                  ? "bg-gradient-to-r from-slate-50 to-gray-100 dark:from-slate-800 dark:to-slate-900 border-slate-200 dark:border-slate-700"
+                  : "bg-gradient-to-r from-amber-50/50 to-orange-50 dark:from-amber-950/40 dark:to-orange-950/40 border-amber-200 dark:border-amber-800"
               }`}
             >
               <div
@@ -354,19 +354,19 @@ export function SettingsTab({
                 <Award className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] uppercase font-extrabold tracking-wider text-amber-800">
+                <div className="text-[10px] uppercase font-extrabold tracking-wider text-amber-800 dark:text-amber-300">
                   {badgeTier} Certified
                 </div>
-                <div className="text-xs font-bold text-slate-900 truncate">
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                   {badgeName || "認定バッジ"}
                 </div>
               </div>
             </div>
           )}
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-400 dark:text-slate-500">
             <span>単元: {course.lessons.length} 件</span>
-            <span className="text-indigo-600 font-semibold">受講を開始する →</span>
+            <span className="text-indigo-600 dark:text-indigo-400 font-semibold">受講を開始する →</span>
           </div>
         </div>
       </div>

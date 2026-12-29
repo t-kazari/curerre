@@ -111,11 +111,19 @@ def test_growth_unauthenticated_and_view_permissions():
     for headers in (sato_headers, yamada_headers, top_mgr_headers, admin_headers):
         members_res = client.get("/api/growth/accessible-members", headers=headers)
         assert members_res.status_code == 200
-        assert any(m["id"] == sato_id for m in members_res.json())
+        sato_entry = next((m for m in members_res.json() if m["id"] == sato_id), None)
+        assert sato_entry is not None
+        assert isinstance(sato_entry["pending_endorsements_count"], int)
+        assert isinstance(sato_entry["goals_in_progress_count"], int)
+        assert "latest_condition_score" in sato_entry
 
         sum_res = client.get(f"/api/growth/members/{sato_id}/summary", headers=headers)
         assert sum_res.status_code == 200
-        assert sum_res.json()["user_id"] == sato_id
+        sum_body = sum_res.json()
+        assert sum_body["user_id"] == sato_id
+        assert isinstance(sum_body["active_projects"], list)
+        assert isinstance(sum_body["total_allocation_pct"], int)
+        assert isinstance(sum_body["has_releasing_soon_project"], bool)
 
         goals_res = client.get(f"/api/growth/goals?user_id={sato_id}", headers=headers)
         assert goals_res.status_code == 200
@@ -231,6 +239,18 @@ def test_goals_and_one_on_ones_crud_notifications_and_audit():
     assert summary["avg_goal_progress_pct"] == 100
     assert summary["pending_action_items_count"] == 1
     assert summary["latest_condition_score"] == 4
+    assert summary["active_projects"] == []
+    assert summary["total_allocation_pct"] == 0
+    assert summary["has_releasing_soon_project"] is False
+
+    # accessible-members のバッチ集計フィールドにも最新コンディションが反映されること
+    acc_res = client.get("/api/growth/accessible-members", headers=sup_headers)
+    assert acc_res.status_code == 200
+    member_entry = next((m for m in acc_res.json() if m["id"] == member_id), None)
+    assert member_entry is not None
+    assert member_entry["latest_condition_score"] == 4
+    assert member_entry["goals_in_progress_count"] == 0
+    assert member_entry["pending_endorsements_count"] == 0
 
     # 1on1 更新 & 削除
     upd_log_res = client.put(

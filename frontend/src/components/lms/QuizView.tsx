@@ -48,6 +48,7 @@ interface QuizViewProps {
   userId: number;
   embedded?: boolean;
   quizPassed?: boolean;
+  completedViaCourseQuiz?: boolean;
   bestScore?: number | null;
   attemptsCount?: number;
   isRequired?: boolean;
@@ -65,6 +66,7 @@ export default function QuizView({
   userId,
   embedded = false,
   quizPassed = false,
+  completedViaCourseQuiz = false,
   bestScore = null,
   attemptsCount = 0,
   isRequired,
@@ -248,59 +250,63 @@ export default function QuizView({
   const remainingCount = quiz.questions.length - answeredCount;
   const allAnswered = remainingCount === 0 && quiz.questions.length > 0;
   const isSubmitted = !!submissionResult;
-  const showPassedBeforeBanner = !isSubmitted && quizPassed;
+  const showPassedBeforeBanner = !isSubmitted && (quizPassed || completedViaCourseQuiz);
 
   return (
     <div ref={topRef} className={outerClass}>
       {/* ヘッダー */}
       <div
         className={`${
-          embedded ? "p-5" : "p-6"
+          embedded ? "px-5 py-3.5" : "p-6"
         } border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-indigo-50/70 via-blue-50/50 to-white dark:from-indigo-950/40 dark:via-blue-950/30 dark:to-[#121824]`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-transparent dark:border-indigo-800/60 text-xs font-bold px-2.5 py-1 rounded-md flex items-center gap-1">
-              <HelpCircle className="w-3.5 h-3.5" />
-              {isLessonMode ? "単元確認テスト" : "修了確認テスト"}
-            </span>
-            {isLessonMode && (
-              <span
-                className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-                  effectiveIsRequired
-                    ? "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
-                }`}
-              >
-                {effectiveIsRequired ? "完了必須" : "任意"}
-              </span>
-            )}
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              全 {quiz.questions.length} 問（合格基準: {quiz.passing_percentage}% 以上）
-            </span>
-          </div>
+        {!embedded && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 border border-transparent dark:border-indigo-800/60 text-xs font-bold px-2.5 py-1 rounded-md flex items-center gap-1">
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  {isLessonMode ? "単元確認テスト" : "修了確認テスト"}
+                </span>
+                {isLessonMode && (
+                  <span
+                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                      effectiveIsRequired
+                        ? "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                    }`}
+                  >
+                    {effectiveIsRequired ? "完了必須" : "任意"}
+                  </span>
+                )}
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  全 {quiz.questions.length} 問（合格基準: {quiz.passing_percentage}% 以上）
+                </span>
+              </div>
 
-          {submissionResult && (
-            <div className="flex items-center gap-2">
-              {submissionResult.is_passed ? (
-                <span className="inline-flex items-center gap-1.5 bg-green-100 dark:bg-emerald-950/60 text-green-800 dark:text-emerald-300 border border-green-300 dark:border-emerald-800/60 text-xs font-bold px-3 py-1 rounded-full">
-                  <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-emerald-400" />
-                  合格（スコア: {submissionResult.score_percentage}%）
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 bg-red-100 dark:bg-rose-950/60 text-red-800 dark:text-rose-300 border border-red-300 dark:border-rose-800/60 text-xs font-bold px-3 py-1 rounded-full">
-                  <XCircle className="w-4 h-4 text-red-600 dark:text-rose-400" />
-                  不合格（スコア: {submissionResult.score_percentage}%）
-                </span>
+              {submissionResult && (
+                <div className="flex items-center gap-2">
+                  {submissionResult.is_passed ? (
+                    <span className="inline-flex items-center gap-1.5 bg-green-100 dark:bg-emerald-950/60 text-green-800 dark:text-emerald-300 border border-green-300 dark:border-emerald-800/60 text-xs font-bold px-3 py-1 rounded-full">
+                      <CheckCircle2 className="w-4 h-4 text-green-600 dark:text-emerald-400" />
+                      合格（スコア: {submissionResult.score_percentage}%）
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 bg-red-100 dark:bg-rose-950/60 text-red-800 dark:text-rose-300 border border-red-300 dark:border-rose-800/60 text-xs font-bold px-3 py-1 rounded-full">
+                      <XCircle className="w-4 h-4 text-red-600 dark:text-rose-400" />
+                      不合格（スコア: {submissionResult.score_percentage}%）
+                    </span>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
 
-        <h3 className={`${embedded ? "text-lg" : "text-xl sm:text-2xl"} font-bold text-slate-900 dark:text-slate-100`}>
-          {quiz.title}
-        </h3>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
+              {quiz.title}
+            </h3>
+          </>
+        )}
+        <p className={`text-xs text-slate-500 dark:text-slate-400 ${embedded ? "" : "mt-1"}`}>
           {isLessonMode
             ? effectiveIsRequired
               ? "合格するとこの単元が自動で完了します。複数選択の設問は完全一致で採点されます。"
@@ -308,17 +314,19 @@ export default function QuizView({
             : "コースで学んだ知識を定着させる修了確認テストです。合格すると全単元が完了扱いとなり、バッジ・スキルへ即時反映されます。"}
         </p>
 
-        {/* 合格済み再訪時バナー */}
+        {/* 合格済み・修了テスト完了済み再訪時バナー */}
         {showPassedBeforeBanner && (
           <div className="mt-3 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>
-                合格済み
-                {bestScore !== null && bestScore !== undefined ? `（最高スコア: ${bestScore}%` : ""}
-                {bestScore !== null && bestScore !== undefined && attemptsCount > 0
+                {quizPassed ? "合格済み" : "修了テスト合格により完了済み"}
+                {quizPassed && bestScore !== null && bestScore !== undefined
+                  ? `（最高スコア: ${bestScore}%`
+                  : ""}
+                {quizPassed && bestScore !== null && bestScore !== undefined && attemptsCount > 0
                   ? ` / 受験 ${attemptsCount}回）`
-                  : bestScore !== null && bestScore !== undefined
+                  : quizPassed && bestScore !== null && bestScore !== undefined
                   ? "）"
                   : attemptsCount > 0
                   ? `（受験 ${attemptsCount}回）`
@@ -326,7 +334,9 @@ export default function QuizView({
               </span>
             </div>
             <span className="text-emerald-700/80 dark:text-emerald-400/80 font-medium">
-              何度でも再挑戦できます（合格記録は維持されます）
+              {quizPassed
+                ? "何度でも再挑戦できます（合格記録は維持されます）"
+                : "何度でも挑戦できます（完了記録は維持されます）"}
             </span>
           </div>
         )}

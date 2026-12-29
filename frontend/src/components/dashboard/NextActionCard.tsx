@@ -16,6 +16,7 @@ import {
   Grid,
   CheckCircle2,
   ClipboardCheck,
+  AlertTriangle,
 } from "lucide-react";
 
 interface NextActionCardProps {
@@ -49,8 +50,84 @@ export default function NextActionCard({ data, userRole, isMentor }: NextActionC
   const hasLearningCards =
     in_progress_courses.length > 0 || recommended_courses.length > 0 || upcoming_events.length > 0;
 
+  const alertItems = role_summary
+    ? [
+        {
+          key: "pending_drafts",
+          label: "下書きレビュー待ち",
+          count: role_summary.pending_drafts_count ?? 0,
+          href: "/admin/reviews",
+          tone: "amber" as const,
+        },
+        {
+          key: "pending_endorsements",
+          label: "スキル承認待ち",
+          count: role_summary.pending_endorsements_count ?? 0,
+          href: "/growth?tab=endorsements",
+          tone: "amber" as const,
+        },
+        {
+          key: "overloaded_members",
+          label: "過負荷メンバー (>100%)",
+          count: role_summary.overloaded_members_count ?? 0,
+          href: "/projects?tab=members&avail=overloaded",
+          tone: "rose" as const,
+        },
+        {
+          key: "releasing_soon",
+          label: "60日以内終了予定",
+          count: role_summary.releasing_soon_count ?? 0,
+          href: "/projects?tab=releasing",
+          tone: "amber" as const,
+        },
+        {
+          key: "incomplete_onboarding_subordinates",
+          label: "部下の初期設定未完",
+          count: role_summary.incomplete_onboarding_subordinates_count ?? 0,
+          href: "/supervisors",
+          tone: "indigo" as const,
+        },
+        {
+          key: "unassigned_supervisor_users",
+          label: "上司未割当社員",
+          count: role_summary.unassigned_supervisor_users_count ?? 0,
+          href: "/supervisors?unassigned=1",
+          tone: "indigo" as const,
+        },
+      ].filter((item) => item.count > 0)
+    : [];
+
   return (
     <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-5">
+      {alertItems.length > 0 && (
+        <div className="rounded-xl border border-amber-200/90 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 shrink-0">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>今すぐ対応が必要な項目</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {alertItems.map((item) => {
+              const chipToneClass =
+                item.tone === "rose"
+                  ? "bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-950/90 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+                  : item.tone === "indigo"
+                  ? "bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-950/90 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+                  : "bg-white hover:bg-amber-100/70 dark:bg-slate-900/80 dark:hover:bg-amber-900/40 text-amber-800 dark:text-amber-200 border-amber-300/80 dark:border-amber-700";
+              return (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${chipToneClass}`}
+                >
+                  <span>{item.label}</span>
+                  <span className="font-mono">{item.count}件</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -120,7 +197,7 @@ export default function NextActionCard({ data, userRole, isMentor }: NextActionC
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>
-                  コースCMS
+                  コース編集・管理
                   {role_summary && role_summary.draft_courses_count > 0
                     ? ` (下書き ${role_summary.draft_courses_count})`
                     : ""}

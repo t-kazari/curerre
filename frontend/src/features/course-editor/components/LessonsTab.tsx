@@ -101,15 +101,19 @@ export function LessonsTab({
             return (
               <div
                 key={lesson.id}
-                onClick={() => onSelectLesson(idx, lesson)}
-                className={`p-3 rounded-xl border text-xs cursor-pointer transition select-none space-y-1.5 ${
+                className={`p-3 rounded-xl border text-xs transition select-none flex items-start justify-between gap-2 ${
                   isSelected
                     ? "bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700 ring-2 ring-indigo-500/20 shadow-xs"
                     : "bg-white dark:bg-[#161d2d] border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200"
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => onSelectLesson(idx, lesson)}
+                  className="flex flex-col items-start gap-1.5 min-w-0 flex-1 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+                >
+                  <span className="flex items-center gap-2 min-w-0 w-full">
                     {lesson.content_type === "video" ? (
                       <Video className="w-4 h-4 text-rose-500 shrink-0" />
                     ) : lesson.content_type === "slide" ? (
@@ -126,57 +130,54 @@ export function LessonsTab({
                         className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
                       />
                     )}
-                  </div>
+                  </span>
 
-                  <div
-                    className="flex items-center gap-0.5 shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onMoveLesson(idx, "up")}
-                      disabled={idx === 0}
-                      aria-label={`単元 ${idx + 1} を上へ移動`}
-                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <MoveUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onMoveLesson(idx, "down")}
-                      disabled={idx === course.lessons.length - 1}
-                      aria-label={`単元 ${idx + 1} を下へ移動`}
-                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <MoveDown className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteLesson(lesson.id)}
-                      aria-label={`単元 ${idx + 1} を削除`}
-                      className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {hasQuiz && (
-                  <div className="pl-6 flex items-center gap-1.5">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                        isRequiredQuiz
-                          ? "bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70"
-                          : "bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70"
-                      }`}
-                    >
-                      <ClipboardCheck className="w-3 h-3" />
-                      <span>
-                        {isRequiredQuiz ? "必須Q" : "任意Q"} {questionCount}問
+                  {hasQuiz && (
+                    <span className="pl-6 flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          isRequiredQuiz
+                            ? "bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70"
+                            : "bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70"
+                        }`}
+                      >
+                        <ClipboardCheck className="w-3 h-3" />
+                        <span>
+                          {isRequiredQuiz ? "必須Q" : "任意Q"} {questionCount}問
+                        </span>
                       </span>
                     </span>
-                  </div>
-                )}
+                  )}
+                </button>
+
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onMoveLesson(idx, "up")}
+                    disabled={idx === 0}
+                    aria-label={`単元 ${idx + 1} を上へ移動`}
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <MoveUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onMoveLesson(idx, "down")}
+                    disabled={idx === course.lessons.length - 1}
+                    aria-label={`単元 ${idx + 1} を下へ移動`}
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <MoveDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteLesson(lesson.id)}
+                    aria-label={`単元 ${idx + 1} を削除`}
+                    className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             );
           })}

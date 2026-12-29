@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
 import {
   Sparkles,
@@ -13,6 +13,7 @@ import {
 import { AuthUser } from "@/lib/api";
 import { Badge } from "@/components/ui/Badge";
 import { RoleBadge } from "@/components/ui/RoleBadge";
+import { canManageProjects } from "@/lib/auth/rbac";
 import { PERSONAL_QUICK_LINKS } from "./navItems";
 
 interface UserMenuProps {
@@ -36,6 +37,17 @@ export default function UserMenu({
   onSwitchAccount,
   onLogout,
 }: UserMenuProps) {
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [dropdownOpen, setDropdownOpen]);
+
   if (!isAuthenticated || !currentUser) {
     return (
       <Link
@@ -51,7 +63,10 @@ export default function UserMenu({
   return (
     <div className="relative" ref={dropdownRef}>
       <button
+        type="button"
         onClick={() => setDropdownOpen(!dropdownOpen)}
+        aria-expanded={dropdownOpen}
+        aria-haspopup="menu"
         className="flex items-center gap-2 p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer border border-transparent hover:border-slate-200 dark:hover:border-slate-700"
       >
         <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center font-bold text-xs shadow-2xs shrink-0">
@@ -100,6 +115,10 @@ export default function UserMenu({
 
             {PERSONAL_QUICK_LINKS.map((item) => {
               const Icon = item.icon;
+              const label =
+                item.href === "/projects" && canManageProjects(currentUser)
+                  ? "アカウント・案件管理"
+                  : item.label;
               if (item.showOnboardingBadge) {
                 return (
                   <Link
@@ -110,7 +129,7 @@ export default function UserMenu({
                   >
                     <span className="flex items-center gap-2.5">
                       <Icon className="w-3.5 h-3.5 text-indigo-500" />
-                      <span>{item.label}</span>
+                      <span>{label}</span>
                     </span>
                     {currentUser.onboarding_status &&
                       currentUser.onboarding_status !== "completed" && (
@@ -129,7 +148,7 @@ export default function UserMenu({
                   className="flex items-center gap-2.5 px-4 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
                   <Icon className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>{item.label}</span>
+                  <span>{label}</span>
                 </Link>
               );
             })}

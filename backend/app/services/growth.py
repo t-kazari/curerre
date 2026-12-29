@@ -1,11 +1,14 @@
 import json
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app import models, schemas
 from app.core.time import utc_now
+from app.schemas.growth import GrowthActiveProjectBrief
 from app.services.shared.audit import record_audit_log
 from app.services.shared.notifications import create_notification
 from app.services.shared.permissions import (
@@ -189,6 +192,49 @@ def get_accessible_members(db: Session, current_user: models.User) -> List[schem
     users = query.all()
     users.sort(key=lambda u: (0 if u.id == current_user.id else 1, u.name or "", u.id))
 
+    user_ids = [u.id for u in users]
+    pending_endorsements_map: Dict[int, int] = {}
+    goals_in_progress_map: Dict[int, int] = {}
+    latest_condition_map: Dict[int, Optional[int]] = {}
+    if user_ids:
+        pending_rows = (
+            db.query(
+                models.SkillEndorsementRequest.user_id,
+                func.count(models.SkillEndorsementRequest.id),
+            )
+            .filter(
+                models.SkillEndorsementRequest.user_id.in_(user_ids),
+                models.SkillEndorsementRequest.status == "pending",
+            )
+            .group_by(models.SkillEndorsementRequest.user_id)
+            .all()
+        )
+        pending_endorsements_map = {uid: cnt for uid, cnt in pending_rows}
+
+        goals_rows = (
+            db.query(models.UserGoal.user_id, func.count(models.UserGoal.id))
+            .filter(
+                models.UserGoal.user_id.in_(user_ids),
+                models.UserGoal.status == "in_progress",
+            )
+            .group_by(models.UserGoal.user_id)
+            .all()
+        )
+        goals_in_progress_map = {uid: cnt for uid, cnt in goals_rows}
+
+        log_rows = (
+            db.query(models.OneOnOneLog.member_id, models.OneOnOneLog.condition_score)
+            .filter(
+                models.OneOnOneLog.member_id.in_(user_ids),
+                models.OneOnOneLog.condition_score.isnot(None),
+            )
+            .order_by(models.OneOnOneLog.meeting_date.desc(), models.OneOnOneLog.id.desc())
+            .all()
+        )
+        for member_id, score in log_rows:
+            if member_id not in latest_condition_map:
+                latest_condition_map[member_id] = score
+
     result: List[schemas.GrowthAccessibleMemberResponse] = []
     for u in users:
         is_self = u.id == current_user.id
@@ -211,6 +257,9 @@ def get_accessible_members(db: Session, current_user: models.User) -> List[schem
                 target_job_type_name=u.target_job_type.name if u.target_job_type else None,
                 is_self=is_self,
                 relation_label=relation_label,
+                pending_endorsements_count=pending_endorsements_map.get(u.id, 0),
+                goals_in_progress_count=goals_in_progress_map.get(u.id, 0),
+                latest_condition_score=latest_condition_map.get(u.id),
             )
         )
     return result
@@ -305,6 +354,40 @@ def get_member_summary(
     )
     endorsed_skills_count = sum(1 for us in user_skills if us.endorsed_level is not None)
 
+    today = date.today()
+    releasing_cutoff = today + timedelta(days=60)
+    assignments = (
+        db.query(models.ProjectAssignment)
+        .options(
+            joinedload(models.ProjectAssignment.project).joinedload(models.Project.account)
+        )
+        .filter(
+            models.ProjectAssignment.user_id == target_user_id,
+            models.ProjectAssignment.status == "active",
+        )
+        .all()
+    )
+    assignments.sort(key=lambda a: (a.end_date is None, a.end_date or date.max, a.id))
+    active_projects = [
+        GrowthActiveProjectBrief(
+            assignment_id=a.id,
+            project_id=a.project_id,
+            project_name=a.project.name if a.project else f"Project #{a.project_id}",
+            account_name=(
+                a.project.account.name
+                if (a.project and a.project.account)
+                else (a.project.client_name if a.project else None)
+            ),
+            role_name=a.role_name,
+            allocation_percentage=a.allocation_percentage or 0,
+            end_date=a.end_date,
+            is_releasing_soon=bool(a.end_date and today <= a.end_date <= releasing_cutoff),
+        )
+        for a in assignments
+    ]
+    total_allocation_pct = sum(a.allocation_percentage or 0 for a in assignments)
+    has_releasing_soon_project = any(p.is_releasing_soon for p in active_projects)
+
     return schemas.GrowthMemberSummaryResponse(
         user_id=target.id,
         user_name=target.name,
@@ -326,6 +409,9 @@ def get_member_summary(
         pending_action_items_count=pending_action_items_count,
         pending_endorsements_count=pending_endorsements_count,
         endorsed_skills_count=endorsed_skills_count,
+        active_projects=active_projects,
+        total_allocation_pct=total_allocation_pct,
+        has_releasing_soon_project=has_releasing_soon_project,
     )
 
 

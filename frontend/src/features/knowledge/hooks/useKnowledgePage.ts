@@ -6,6 +6,10 @@ import { useToast } from "@/context/ToastContext";
 import { canApproveDrafts, canEditResource } from "@/lib/auth/rbac";
 import { getErrorMessage } from "@/lib/errors";
 import {
+  readUrlQueryParam,
+  updateUrlQueryParams,
+} from "@/hooks/useUrlQueryState";
+import {
   fetchArticles,
   fetchCodeSnippets,
   createCodeSnippet,
@@ -27,21 +31,39 @@ export type KnowledgeTabKey = "articles" | "snippets" | "bookmarks";
 export type ArticleSortKey = "latest" | "popular" | "my";
 export type BookmarkFilterKey = "all" | "article" | "snippet";
 
+function isValidKnowledgeTab(value: string | null): value is KnowledgeTabKey {
+  return value === "articles" || value === "snippets" || value === "bookmarks";
+}
+
+function isValidArticleSort(value: string | null): value is ArticleSortKey {
+  return value === "latest" || value === "popular" || value === "my";
+}
+
 export function useKnowledgePage() {
   const { currentUser } = useCurrentUser();
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<KnowledgeTabKey>("articles");
+  const [activeTab, setActiveTabState] = useState<KnowledgeTabKey>(() => {
+    if (readUrlQueryParam("tag")) return "articles";
+    const tabParam = readUrlQueryParam("tab");
+    return isValidKnowledgeTab(tabParam) ? tabParam : "articles";
+  });
 
   // 記事用ステート
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
-  const [articleSort, setArticleSort] = useState<ArticleSortKey>("latest");
+  const [articleSort, setArticleSortState] = useState<ArticleSortKey>(() => {
+    const sortParam = readUrlQueryParam("sort");
+    return isValidArticleSort(sortParam) ? sortParam : "latest";
+  });
   const [articleSkillFilter, setArticleSkillFilter] = useState<number | undefined>(
     undefined
   );
-  const [articleTagFilter, setArticleTagFilter] = useState<string | null>(null);
+  const [articleTagFilter, setArticleTagFilterState] = useState<string | null>(
+    () => readUrlQueryParam("tag") || null
+  );
   const [articleQuery, setArticleQuery] = useState("");
   const [loadingArticles, setLoadingArticles] = useState(true);
+  const [articlesError, setArticlesError] = useState<string | null>(null);
 
   // 人気ランキング ＆ タグ集計
   const [rankingArticles, setRankingArticles] = useState<KnowledgeRankingItem[]>([]);
@@ -50,14 +72,18 @@ export function useKnowledgePage() {
 
   // スニペット用ステート
   const [snippets, setSnippets] = useState<CodeSnippet[]>([]);
-  const [snippetLangFilter, setSnippetLangFilter] = useState<string>("all");
+  const [snippetLangFilter, setSnippetLangFilterState] = useState<string>(
+    () => readUrlQueryParam("lang") || "all"
+  );
   const [snippetQuery, setSnippetQuery] = useState("");
   const [loadingSnippets, setLoadingSnippets] = useState(true);
+  const [snippetsError, setSnippetsError] = useState<string | null>(null);
 
   // ブックマーク用ステート
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
   const [bookmarkFilter, setBookmarkFilter] = useState<BookmarkFilterKey>("all");
   const [loadingBookmarks, setLoadingBookmarks] = useState(false);
+  const [bookmarksError, setBookmarksError] = useState<string | null>(null);
   const [totalBookmarksCount, setTotalBookmarksCount] = useState<number>(0);
 
   // スキルマスタ
@@ -83,26 +109,31 @@ export function useKnowledgePage() {
   const [totalArticlesCount, setTotalArticlesCount] = useState<number>(0);
   const [totalSnippetsCount, setTotalSnippetsCount] = useState<number>(0);
 
-  // URLクエリ同期
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get("tab");
-    const tagParam = params.get("tag");
-    void Promise.resolve().then(() => {
-      if (tabParam === "bookmarks" || tabParam === "snippets" || tabParam === "articles") {
-        setActiveTab(tabParam);
-      }
-      if (tagParam) {
-        setArticleTagFilter(tagParam);
-        setActiveTab("articles");
-      }
-    });
+  // URLクエリ同期付きセッター
+  const setActiveTab = useCallback((next: KnowledgeTabKey) => {
+    setActiveTabState(next);
+    updateUrlQueryParams({ tab: next === "articles" ? null : next });
+  }, []);
+
+  const setArticleSort = useCallback((next: ArticleSortKey) => {
+    setArticleSortState(next);
+    updateUrlQueryParams({ sort: next === "latest" ? null : next });
+  }, []);
+
+  const setArticleTagFilter = useCallback((next: string | null) => {
+    setArticleTagFilterState(next);
+    updateUrlQueryParams({ tag: next || null });
+  }, []);
+
+  const setSnippetLangFilter = useCallback((next: string) => {
+    setSnippetLangFilterState(next);
+    updateUrlQueryParams({ lang: next === "all" ? null : next });
   }, []);
 
   const loadArticles = useCallback(async () => {
     await Promise.resolve();
     setLoadingArticles(true);
+    setArticlesError(null);
     try {
       const data = await fetchArticles({
         viewerId: currentUser?.id,
@@ -122,6 +153,7 @@ export function useKnowledgePage() {
       );
     } catch (e) {
       console.error("Failed to load articles", e);
+      setArticlesError(getErrorMessage(e, "記事一覧の取得に失敗しました"));
     } finally {
       setLoadingArticles(false);
     }
@@ -147,6 +179,7 @@ export function useKnowledgePage() {
   const loadSnippets = useCallback(async () => {
     await Promise.resolve();
     setLoadingSnippets(true);
+    setSnippetsError(null);
     try {
       const data = await fetchCodeSnippets({
         viewerId: currentUser?.id,
@@ -160,6 +193,7 @@ export function useKnowledgePage() {
       );
     } catch (e) {
       console.error("Failed to load snippets", e);
+      setSnippetsError(getErrorMessage(e, "スニペット・テンプレートの取得に失敗しました"));
     } finally {
       setLoadingSnippets(false);
     }
@@ -169,6 +203,7 @@ export function useKnowledgePage() {
     if (!currentUser) return;
     await Promise.resolve();
     setLoadingBookmarks(true);
+    setBookmarksError(null);
     try {
       const data = await fetchBookmarks(
         currentUser.id,
@@ -180,6 +215,7 @@ export function useKnowledgePage() {
       }
     } catch (e) {
       console.error("Failed to load bookmarks", e);
+      setBookmarksError(getErrorMessage(e, "ブックマーク一覧の取得に失敗しました"));
     } finally {
       setLoadingBookmarks(false);
     }
@@ -400,6 +436,7 @@ export function useKnowledgePage() {
     articleQuery,
     setArticleQuery,
     loadingArticles,
+    articlesError,
     loadArticles,
     rankingArticles,
     popularTags,
@@ -410,11 +447,14 @@ export function useKnowledgePage() {
     snippetQuery,
     setSnippetQuery,
     loadingSnippets,
+    snippetsError,
     loadSnippets,
     bookmarks,
     bookmarkFilter,
     setBookmarkFilter,
     loadingBookmarks,
+    bookmarksError,
+    loadBookmarks,
     totalBookmarksCount,
     totalArticlesCount,
     totalSnippetsCount,

@@ -79,7 +79,7 @@ export function LearningAnalyticsTab({ lrn }: LearningAnalyticsTabProps) {
             href="/admin/courses"
             className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 flex items-center gap-1"
           >
-            <span>コースCMS管理へ</span>
+            <span>コース編集・管理へ</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -129,7 +129,13 @@ export function LearningAnalyticsTab({ lrn }: LearningAnalyticsTabProps) {
                           : "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/60"
                       }`}
                     >
-                      {c.difficulty_level}
+                      {c.difficulty_level === "beginner"
+                        ? "初級"
+                        : c.difficulty_level === "intermediate"
+                        ? "中級"
+                        : c.difficulty_level === "advanced"
+                        ? "上級"
+                        : c.difficulty_level}
                     </span>
                   </td>
                   <td className="py-3.5 px-3 font-bold text-slate-900 dark:text-slate-100">

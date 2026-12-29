@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
+import { updateUrlQueryParams } from "@/hooks/useUrlQueryState";
 import { getErrorMessage } from "@/lib/errors";
 import {
   type CourseDetail,
@@ -41,7 +42,11 @@ export function useGrowthHub(initialTab?: GrowthTabKey, initialUserId?: number |
   const { currentUser, isAuthenticated, isLoading: isAuthLoading } = useCurrentUser();
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<GrowthTabKey>(initialTab ?? "goals");
+  const [activeTab, setActiveTabState] = useState<GrowthTabKey>(initialTab ?? "goals");
+  const setActiveTab = useCallback((nextTab: GrowthTabKey) => {
+    setActiveTabState(nextTab);
+    updateUrlQueryParams({ tab: nextTab });
+  }, []);
   const [members, setMembers] = useState<GrowthAccessibleMember[]>([]);
   const [selectedUserIdOverride, setSelectedUserIdOverride] = useState<number | null>(
     initialUserId ?? null
@@ -205,6 +210,7 @@ export function useGrowthHub(initialTab?: GrowthTabKey, initialUserId?: number |
       if (userId === effectiveUserId) return;
       setMemberLoading(true);
       setSelectedUserIdOverride(userId);
+      updateUrlQueryParams({ userId: String(userId) });
     },
     [effectiveUserId]
   );

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { BookmarkItem } from "@/lib/api";
 import type { BookmarkFilterKey, KnowledgeTabKey } from "../hooks/useKnowledgePage";
+import { ErrorState } from "@/components/ui";
 
 export interface BookmarksTabProps {
   bookmarks: BookmarkItem[];
@@ -16,6 +17,8 @@ export interface BookmarksTabProps {
   onChangeFilter: (filter: BookmarkFilterKey) => void;
   totalBookmarksCount: number;
   loadingBookmarks: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onToggleBookmark: (
     targetType: "article" | "snippet",
     targetId: number
@@ -29,6 +32,8 @@ export function BookmarksTab({
   onChangeFilter,
   totalBookmarksCount,
   loadingBookmarks,
+  error,
+  onRetry,
   onToggleBookmark,
   onNavigateTab,
 }: BookmarksTabProps) {
@@ -83,6 +88,12 @@ export function BookmarksTab({
         <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 text-slate-400">
           保存したナレッジを読み込み中...
         </div>
+      ) : error ? (
+        <ErrorState
+          title="ブックマークの読み込みに失敗しました"
+          description={error}
+          onRetry={onRetry}
+        />
       ) : bookmarks.length === 0 ? (
         <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
           <Bookmark className="w-12 h-12 text-slate-300 mx-auto mb-3" />

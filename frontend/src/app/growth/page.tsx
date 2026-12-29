@@ -73,7 +73,7 @@ function GrowthHubContent() {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-16">
+    <div className="space-y-6 pb-16">
       <div>
         <Link
           href="/"
@@ -107,12 +107,22 @@ function GrowthHubContent() {
                     aria-label="対象メンバー切替"
                     className="bg-transparent text-xs font-bold text-foreground focus:outline-none cursor-pointer pr-1"
                   >
-                    {vm.members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.relation_label}
-                        {m.department ? ` / ${m.department}` : ""})
-                      </option>
-                    ))}
+                    {vm.members.map((m) => {
+                      const hints: string[] = [];
+                      if ((m.pending_endorsements_count ?? 0) > 0) {
+                        hints.push(`承認待ち ${m.pending_endorsements_count}件`);
+                      }
+                      if ((m.goals_in_progress_count ?? 0) > 0) {
+                        hints.push(`進行中目標 ${m.goals_in_progress_count}件`);
+                      }
+                      const hintText = hints.length > 0 ? ` — ${hints.join(" / ")}` : "";
+                      return (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.relation_label}
+                          {m.department ? ` / ${m.department}` : ""}){hintText}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               )}
@@ -154,11 +164,19 @@ function GrowthHubContent() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* メイン領域 (8カラム) */}
         <div className="lg:col-span-8 space-y-4 min-w-0">
-          <Tabs
-            items={tabItems}
-            value={vm.activeTab}
-            onChange={vm.setActiveTab}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Tabs
+              items={tabItems}
+              value={vm.activeTab}
+              onChange={vm.setActiveTab}
+            />
+            <span
+              title="OKR（目標と成果指標）"
+              className="text-[11px] font-medium text-fg-muted cursor-help px-1"
+            >
+              ※ OKR = 目標と成果指標
+            </span>
+          </div>
 
           {vm.activeTab === "goals" && (
             <GoalsTab
@@ -198,7 +216,7 @@ function GrowthHubContent() {
         </div>
 
         {/* 右サイドバー (4カラム): メンバー統合コンテキスト */}
-        <div className="lg:col-span-4 lg:sticky lg:top-20">
+        <div className="lg:col-span-4 lg:sticky lg:top-20 min-w-0">
           <MemberContextSidebar
             summary={vm.summary}
             loading={vm.memberLoading}

@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useCurrentUser } from "@/context/UserContext";
+import { useUrlQueryState } from "@/hooks/useUrlQueryState";
 import { canAccessAnalytics } from "@/lib/auth/rbac";
+import { getErrorMessage } from "@/lib/errors";
 import {
   fetchAnalyticsDashboard,
   AnalyticsDashboardResponse,
@@ -10,11 +12,20 @@ import {
 
 export type AnalyticsTabKey = "organization" | "learning" | "knowledge";
 
+function isValidAnalyticsTab(value: string): value is AnalyticsTabKey {
+  return value === "organization" || value === "learning" || value === "knowledge";
+}
+
 export function useAnalyticsDashboard() {
   const { currentUser } = useCurrentUser();
   const [data, setData] = useState<AnalyticsDashboardResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<AnalyticsTabKey>("organization");
+  const [activeTab, setActiveTab] = useUrlQueryState<AnalyticsTabKey>(
+    "tab",
+    "organization",
+    isValidAnalyticsTab
+  );
 
   const hasAccess = canAccessAnalytics(currentUser);
 
@@ -24,11 +35,13 @@ export function useAnalyticsDashboard() {
       return;
     }
     setIsLoading(true);
+    setError(null);
     try {
       const res = await fetchAnalyticsDashboard(currentUser.id);
       setData(res);
     } catch (e) {
       console.error("Failed to load analytics dashboard:", e);
+      setError(getErrorMessage(e, "全社統合アナリティクスデータの取得に失敗しました"));
     } finally {
       setIsLoading(false);
     }
@@ -46,6 +59,7 @@ export function useAnalyticsDashboard() {
 
   return {
     data,
+    error,
     isLoading,
     activeTab,
     setActiveTab,

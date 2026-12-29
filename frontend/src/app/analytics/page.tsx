@@ -3,6 +3,7 @@
 import React from "react";
 import { BarChart3, GraduationCap, Trophy } from "lucide-react";
 import { RoleGuard } from "@/components/shared/RoleGuard";
+import { ErrorState, LoadingState, Tabs, type TabItem } from "@/components/ui";
 import { ROLE_GROUPS } from "@/lib/auth/rbac";
 import {
   useAnalyticsDashboard,
@@ -21,13 +22,17 @@ export default function AnalyticsPage() {
       title="アクセス権限がありません"
       description="全社統合アナリティクス・ダッシュボードは、経営陣、人事部門、および管理職（マネージャー / 管理者）ロールのアカウントのみ閲覧可能です。"
     >
-      {vm.isLoading || !vm.data ? (
-        <div className="flex flex-col items-center justify-center py-32 space-y-4">
-          <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-          <p className="text-slate-600 dark:text-slate-400 font-medium text-sm">
-            全社統合アナリティクスデータを集計中...
-          </p>
-        </div>
+      {vm.isLoading ? (
+        <LoadingState
+          variant="skeleton"
+          message="全社統合アナリティクスデータを集計中..."
+        />
+      ) : vm.error || !vm.data ? (
+        <ErrorState
+          title="アナリティクスデータの読み込みに失敗しました"
+          description={vm.error || "データを取得できませんでした。"}
+          onRetry={() => void vm.loadAnalytics()}
+        />
       ) : (
         <div className="space-y-8 pb-16">
           {/* ページヘッダー */}
@@ -41,7 +46,7 @@ export default function AnalyticsPage() {
                 統合アナリティクス・ダッシュボード
               </h1>
               <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                組織のケイパビリティ充足率、LMS学習カリキュラムの進捗率、および技術ナレッジ貢献度を全社横断で可視化します。
+                組織のスキル充足率、LMS学習カリキュラムの進捗率、および技術ナレッジ貢献度を全社横断で可視化します。
               </p>
             </div>
 
@@ -55,43 +60,30 @@ export default function AnalyticsPage() {
           <AnalyticsKpiGrid data={vm.data} />
 
           {/* 3タブ切り替えナビゲーション */}
-          <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
-            <button
-              onClick={() => vm.setActiveTab("organization")}
-              className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                vm.activeTab === "organization"
-                  ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400 bg-indigo-50/40 dark:bg-indigo-950/40"
-                  : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-              <span>組織・スキル分析</span>
-            </button>
-
-            <button
-              onClick={() => vm.setActiveTab("learning")}
-              className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                vm.activeTab === "learning"
-                  ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400 bg-indigo-50/40 dark:bg-indigo-950/40"
-                  : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
-              }`}
-            >
-              <GraduationCap className="w-4 h-4" />
-              <span>学習進捗・LMS分析</span>
-            </button>
-
-            <button
-              onClick={() => vm.setActiveTab("knowledge")}
-              className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                vm.activeTab === "knowledge"
-                  ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400 bg-indigo-50/40 dark:bg-indigo-950/40"
-                  : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/60"
-              }`}
-            >
-              <Trophy className="w-4 h-4" />
-              <span>ナレッジ貢献 ＆ 社内表彰</span>
-            </button>
-          </div>
+          <Tabs<"organization" | "learning" | "knowledge">
+            variant="underline"
+            value={vm.activeTab}
+            onChange={vm.setActiveTab}
+            items={
+              [
+                {
+                  id: "organization",
+                  label: "組織・スキル分析",
+                  icon: <BarChart3 className="w-4 h-4" />,
+                },
+                {
+                  id: "learning",
+                  label: "学習進捗・LMS分析",
+                  icon: <GraduationCap className="w-4 h-4" />,
+                },
+                {
+                  id: "knowledge",
+                  label: "ナレッジ貢献 ＆ 社内表彰",
+                  icon: <Trophy className="w-4 h-4" />,
+                },
+              ] satisfies TabItem<"organization" | "learning" | "knowledge">[]
+            }
+          />
 
           {vm.activeTab === "organization" && (
             <OrganizationAnalyticsTab org={vm.data.organization} />

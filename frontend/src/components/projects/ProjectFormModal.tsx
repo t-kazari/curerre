@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import {
   AccountItem,
   MasterOptionItem,
@@ -13,6 +13,7 @@ import {
   fetchMasterOptions,
   updateProjectApi,
 } from "@/lib/api";
+import { Modal } from "@/components/ui";
 import {
   CONTRACT_TYPE_META,
   IMPORTANCE_META,
@@ -48,6 +49,7 @@ export default function ProjectFormModal({
   return (
     <ProjectFormModalInner
       key={`${initialProject ? `edit-${initialProject.id}` : "new"}-${defaultAccountId ?? "none"}`}
+      isOpen={isOpen}
       initialProject={initialProject}
       accounts={accounts}
       defaultAccountId={defaultAccountId}
@@ -61,6 +63,7 @@ export default function ProjectFormModal({
 }
 
 function ProjectFormModalInner({
+  isOpen,
   initialProject,
   accounts,
   defaultAccountId,
@@ -69,8 +72,28 @@ function ProjectFormModalInner({
   viewerId,
   onClose,
   onSaved,
-}: Omit<ProjectFormModalProps, "isOpen">) {
+}: ProjectFormModalProps) {
   const isEdit = Boolean(initialProject);
+  const idPrefix = useId();
+  const accountIdAttr = `${idPrefix}-account`;
+  const nameId = `${idPrefix}-name`;
+  const industryId = `${idPrefix}-industry`;
+  const industryListId = `${idPrefix}-industry-options`;
+  const importanceId = `${idPrefix}-importance`;
+  const statusId = `${idPrefix}-status`;
+  const contractTypeId = `${idPrefix}-contract-type`;
+  const workStyleId = `${idPrefix}-work-style`;
+  const startDateId = `${idPrefix}-start-date`;
+  const endDateId = `${idPrefix}-end-date`;
+  const locationId = `${idPrefix}-location`;
+  const contractAmountId = `${idPrefix}-contract-amount`;
+  const salesOwnerIdAttr = `${idPrefix}-sales-owner`;
+  const managerIdAttr = `${idPrefix}-manager`;
+  const skillsLabelId = `${idPrefix}-skills-label`;
+  const techInputId = `${idPrefix}-tech-input`;
+  const environmentId = `${idPrefix}-environment`;
+  const descriptionId = `${idPrefix}-description`;
+  const internalNotesId = `${idPrefix}-internal-notes`;
 
   const [accountId, setAccountId] = useState<string>(() => {
     if (initialProject) {
@@ -238,33 +261,14 @@ function ProjectFormModalInner({
   const priceHint = CONTRACT_TYPE_META[contractType]?.priceHint || "";
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 overflow-y-auto"
-      onClick={onClose}
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      size="xl"
+      title={isEdit ? "現場・案件情報の編集" : "新規 現場・案件登録"}
+      subtitle="重要度（S/A/B/C）・複数技術・契約形態ごとの金額情報を登録できます"
     >
-      <div
-        className="bg-white dark:bg-[#121824] rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 my-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100">
-              {isEdit ? "現場・案件情報の編集" : "新規 現場・案件登録"}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              重要度（S/A/B/C）・複数技術・契約形態ごとの金額情報を登録できます
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 text-xs">
+      <form onSubmit={handleSubmit} className="space-y-5 text-xs">
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -275,10 +279,11 @@ function ProjectFormModalInner({
           {/* 基本情報 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={accountIdAttr} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 所属アカウント（顧客・自社区分） <span className="text-rose-500">*</span>
               </label>
               <select
+                id={accountIdAttr}
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
                 required
@@ -300,10 +305,11 @@ function ProjectFormModalInner({
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={nameId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 現場・プロジェクト名 <span className="text-rose-500">*</span>
               </label>
               <input
+                id={nameId}
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -314,18 +320,19 @@ function ProjectFormModalInner({
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={industryId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 業種（空欄時はアカウント業種を継承）
               </label>
               <input
+                id={industryId}
                 type="text"
-                list="project-industry-options"
+                list={industryListId}
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
                 placeholder="例: 金融・保険 / 流通・EC / 情報通信"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               />
-              <datalist id="project-industry-options">
+              <datalist id={industryListId}>
                 {industryOptions.map((opt) => (
                   <option key={opt.id} value={opt.label} />
                 ))}
@@ -336,10 +343,11 @@ function ProjectFormModalInner({
           {/* 案件重要度・ステータス・契約形態・勤務形態 */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={importanceId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 案件重要度
               </label>
               <select
+                id={importanceId}
                 value={importance}
                 onChange={(e) => setImportance(e.target.value)}
                 className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
@@ -353,10 +361,11 @@ function ProjectFormModalInner({
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={statusId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 ステータス
               </label>
               <select
+                id={statusId}
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
                 className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
@@ -370,10 +379,11 @@ function ProjectFormModalInner({
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={contractTypeId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 契約形態
               </label>
               <select
+                id={contractTypeId}
                 value={contractType}
                 onChange={(e) => setContractType(e.target.value)}
                 className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
@@ -387,10 +397,11 @@ function ProjectFormModalInner({
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={workStyleId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 勤務形態
               </label>
               <select
+                id={workStyleId}
                 value={workStyle}
                 onChange={(e) => setWorkStyle(e.target.value)}
                 className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
@@ -407,10 +418,11 @@ function ProjectFormModalInner({
           {/* 期間・勤務地・契約金額 */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={startDateId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 開始日
               </label>
               <input
+                id={startDateId}
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
@@ -418,10 +430,11 @@ function ProjectFormModalInner({
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={endDateId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 終了予定日
               </label>
               <input
+                id={endDateId}
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
@@ -429,10 +442,11 @@ function ProjectFormModalInner({
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={locationId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 勤務地・稼働場所
               </label>
               <input
+                id={locationId}
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
@@ -449,10 +463,11 @@ function ProjectFormModalInner({
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor={contractAmountId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   案件全体の受注額・予算（円・任意）
                 </label>
                 <input
+                  id={contractAmountId}
                   type="number"
                   min={0}
                   step={10000}
@@ -463,10 +478,11 @@ function ProjectFormModalInner({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor={salesOwnerIdAttr} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   営業担当者
                 </label>
                 <select
+                  id={salesOwnerIdAttr}
                   value={salesOwnerId}
                   onChange={(e) => setSalesOwnerId(e.target.value)}
                   className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
@@ -480,10 +496,11 @@ function ProjectFormModalInner({
                 </select>
               </div>
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                <label htmlFor={managerIdAttr} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                   現場責任者 / PM
                 </label>
                 <select
+                  id={managerIdAttr}
                   value={managerId}
                   onChange={(e) => setManagerId(e.target.value)}
                   className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
@@ -502,11 +519,18 @@ function ProjectFormModalInner({
           {/* 使用技術（Currere スキルマスタ複数選択 ＋ 自由技術タグ複数入力） */}
           <div className="space-y-3">
             <div>
-              <label className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              <p
+                id={skillsLabelId}
+                className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
                 <Layers className="w-3.5 h-3.5 text-indigo-500" />
                 <span>Currere 登録スキルとの紐付け（複数選択可）</span>
-              </label>
-              <div className="flex flex-wrap gap-1.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 max-h-36 overflow-y-auto">
+              </p>
+              <div
+                role="group"
+                aria-labelledby={skillsLabelId}
+                className="flex flex-wrap gap-1.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 max-h-36 overflow-y-auto"
+              >
                 {skills.map((sk) => {
                   const active = selectedSkillIds.includes(sk.id);
                   return (
@@ -602,12 +626,16 @@ function ProjectFormModalInner({
             </div>
 
             <div>
-              <label className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              <label
+                htmlFor={techInputId}
+                className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
                 <Tag className="w-3.5 h-3.5 text-emerald-500" />
                 <span>その他の使用技術・FW・ツール（複数追加可・カンマ区切り対応）</span>
               </label>
               <div className="flex gap-2">
                 <input
+                  id={techInputId}
                   type="text"
                   value={techInput}
                   onChange={(e) => setTechInput(e.target.value)}
@@ -655,10 +683,11 @@ function ProjectFormModalInner({
           {/* 環境・概要・社内メモ */}
           <div className="space-y-3">
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={environmentId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 機種・OS・クラウド環境・DB
               </label>
               <input
+                id={environmentId}
                 type="text"
                 value={environment}
                 onChange={(e) => setEnvironment(e.target.value)}
@@ -668,10 +697,11 @@ function ProjectFormModalInner({
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <label htmlFor={descriptionId} className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                 案件概要・業務内容
               </label>
               <textarea
+                id={descriptionId}
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -681,10 +711,11 @@ function ProjectFormModalInner({
             </div>
 
             <div>
-              <label className="block font-bold text-rose-700 dark:text-rose-300 mb-1">
+              <label htmlFor={internalNotesId} className="block font-bold text-rose-700 dark:text-rose-300 mb-1">
                 営業・管理職限定メモ（一般社員には非公開）
               </label>
               <textarea
+                id={internalNotesId}
                 rows={2}
                 value={internalNotes}
                 onChange={(e) => setInternalNotes(e.target.value)}
@@ -711,8 +742,7 @@ function ProjectFormModalInner({
               <span>{submitting ? "保存中..." : isEdit ? "更新する" : "案件を登録する"}</span>
             </button>
           </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

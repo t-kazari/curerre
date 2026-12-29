@@ -1,10 +1,11 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import models, schemas
 from app.core.time import utc_now
+from app.services.shared.permissions import get_all_subordinate_ids
 from app.services.skills import _recalculate_user_skill_no_commit
 
 
@@ -379,12 +380,70 @@ def get_user_next_actions(db: Session, user: models.User) -> schemas.NextActions
             .count()
         )
 
+    pending_endorsements_count = 0
+    if user.role == "admin":
+        pending_endorsements_count = (
+            db.query(models.SkillEndorsementRequest)
+            .filter(models.SkillEndorsementRequest.status == "pending")
+            .count()
+        )
+    elif user.role == "manager" or subordinates_count > 0:
+        all_sub_ids = get_all_subordinate_ids(db, user.id)
+        if all_sub_ids:
+            pending_endorsements_count = (
+                db.query(models.SkillEndorsementRequest)
+                .filter(
+                    models.SkillEndorsementRequest.status == "pending",
+                    models.SkillEndorsementRequest.user_id.in_(list(all_sub_ids)),
+                )
+                .count()
+            )
+
+    overloaded_members_count = 0
+    releasing_soon_count = 0
+    if user.role in ("admin", "manager", "sales"):
+        today = date.today()
+        releasing_cutoff = today + timedelta(days=60)
+        active_assignments = (
+            db.query(
+                models.ProjectAssignment.user_id,
+                models.ProjectAssignment.allocation_percentage,
+                models.ProjectAssignment.end_date,
+            )
+            .filter(models.ProjectAssignment.status == "active")
+            .all()
+        )
+        alloc_by_user: Dict[int, int] = {}
+        for uid, alloc_pct, end_dt in active_assignments:
+            alloc_by_user[uid] = alloc_by_user.get(uid, 0) + (alloc_pct or 0)
+            if end_dt is not None and today <= end_dt <= releasing_cutoff:
+                releasing_soon_count += 1
+        overloaded_members_count = sum(1 for total in alloc_by_user.values() if total > 100)
+
+    unassigned_supervisor_users_count = 0
+    if user.role in ("admin", "manager"):
+        assigned_sub_ids = [
+            r[0]
+            for r in db.query(models.UserSupervisor.subordinate_id).distinct().all()
+        ]
+        unassigned_q = db.query(models.User).filter(
+            models.User.is_active == True,
+            models.User.role != "admin",
+        )
+        if assigned_sub_ids:
+            unassigned_q = unassigned_q.filter(~models.User.id.in_(assigned_sub_ids))
+        unassigned_supervisor_users_count = unassigned_q.count()
+
     role_summary = schemas.NextActionRoleSummary(
         role=user.role,
         subordinates_count=subordinates_count,
         incomplete_onboarding_subordinates_count=incomplete_sub_count,
         draft_courses_count=draft_courses_count,
         pending_drafts_count=pending_drafts_count,
+        pending_endorsements_count=pending_endorsements_count,
+        overloaded_members_count=overloaded_members_count,
+        releasing_soon_count=releasing_soon_count,
+        unassigned_supervisor_users_count=unassigned_supervisor_users_count,
     )
 
     return schemas.NextActionsResponse(

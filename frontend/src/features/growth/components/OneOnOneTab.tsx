@@ -670,7 +670,7 @@ export function OneOnOneTab({
               rows={3}
               value={form.agenda}
               onChange={(e) => setForm((p) => ({ ...p, agenda: e.target.value }))}
-              placeholder="話したトピックや事前アジェンダ"
+              placeholder="例: 提案書テンプレート整備や月次締め・顧客フォロー等の業務改善、参画案件での課題や相談事項"
               className="w-full px-3 py-2 rounded-xl border border-border-subtle bg-surface-card text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
             />
           </div>
@@ -734,7 +734,7 @@ export function OneOnOneTab({
                       onChange={(e) =>
                         handleUpdateActionItemField(idx, "title", e.target.value)
                       }
-                      placeholder="例: Cloud Run 検証メモをナレッジに投稿する"
+                      placeholder="例: 顧客フォロー手順を整理 / 検証メモをナレッジに投稿する"
                       className="sm:col-span-5 px-2.5 py-1.5 rounded-lg border border-border-subtle bg-surface-card text-xs text-foreground"
                     />
                     <input

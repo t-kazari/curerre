@@ -44,7 +44,7 @@ export function Badge({
   const sizeClass = size === "sm" ? "text-xs px-2 py-0.5" : "text-xs px-2.5 py-1";
   return (
     <span
-      className={`inline-flex items-center gap-1.5 font-semibold rounded-lg border transition-colors ${variantStyles[variant]} ${sizeClass} ${className}`}
+      className={`inline-flex items-center gap-1.5 font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${variantStyles[variant]} ${sizeClass} ${className}`}
       {...props}
     >
       {dot && (

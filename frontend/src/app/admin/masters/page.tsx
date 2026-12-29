@@ -83,7 +83,7 @@ function AdminMastersContent() {
   }, [vm.options]);
 
   return (
-    <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6 pb-16">
+    <div className="space-y-6 pb-16">
       <PageHeader
         eyebrow={
           <>
@@ -145,6 +145,7 @@ function AdminMastersContent() {
               onEdit={vm.openEditTrack}
               onEditCourses={vm.openTrackCoursesModal}
               onDelete={vm.handleDeleteTrack}
+              showCourseAdminLink
             />
           )}
 

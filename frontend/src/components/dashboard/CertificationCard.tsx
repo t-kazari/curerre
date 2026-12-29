@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { UserCertification, Certification } from "@/lib/api";
-import { Award, Plus, Trash2, X } from "lucide-react";
+import { Award, Plus, Trash2 } from "lucide-react";
+import { Modal } from "@/components/ui";
 
 interface CertificationCardProps {
   userCertifications: UserCertification[];
@@ -17,6 +18,9 @@ export default function CertificationCard({
   onAddCert,
   onDeleteCert,
 }: CertificationCardProps) {
+  const idPrefix = useId();
+  const certSelectId = `${idPrefix}-cert`;
+  const acquiredDateId = `${idPrefix}-acquired-date`;
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedCertId, setSelectedCertId] = useState<number | "">("");
   const [acquiredDate, setAcquiredDate] = useState("");
@@ -87,71 +91,70 @@ export default function CertificationCard({
       )}
 
       {/* 資格追加モーダル */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-[#161d2d] rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
-              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">資格の登録</h3>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  資格を選択
-                </label>
-                <select
-                  value={selectedCertId}
-                  onChange={(e) => setSelectedCertId(e.target.value ? Number(e.target.value) : "")}
-                  required
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="">-- 資格を選択してください --</option>
-                  {allCertifications.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.issuer})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  取得年月 (任意)
-                </label>
-                <input
-                  type="date"
-                  value={acquiredDate}
-                  onChange={(e) => setAcquiredDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  キャンセル
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting || !selectedCertId}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition disabled:opacity-50 cursor-pointer shadow-xs"
-                >
-                  {isSubmitting ? "追加中..." : "登録する"}
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        size="md"
+        title="資格の登録"
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label
+              htmlFor={certSelectId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
+              資格を選択
+            </label>
+            <select
+              id={certSelectId}
+              value={selectedCertId}
+              onChange={(e) => setSelectedCertId(e.target.value ? Number(e.target.value) : "")}
+              required
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="">-- 資格を選択してください --</option>
+              {allCertifications.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.issuer})
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label
+              htmlFor={acquiredDateId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
+              取得年月 (任意)
+            </label>
+            <input
+              id={acquiredDateId}
+              type="date"
+              value={acquiredDate}
+              onChange={(e) => setAcquiredDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              キャンセル
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || !selectedCertId}
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition disabled:opacity-50 cursor-pointer shadow-xs"
+            >
+              {isSubmitting ? "追加中..." : "登録する"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

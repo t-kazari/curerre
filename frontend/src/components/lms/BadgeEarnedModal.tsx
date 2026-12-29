@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import confetti from "canvas-confetti";
 import { Award, ArrowRight, Sparkles, X, Check } from "lucide-react";
+import { Modal } from "@/components/ui";
 import { Badge, SkillLevelChangeReport } from "@/lib/api";
 
 interface BadgeEarnedModalProps {
@@ -11,6 +12,7 @@ interface BadgeEarnedModalProps {
   isOpen: boolean;
   onClose: () => void;
   onContinue?: () => void;
+  continueLabel?: string;
 }
 
 export default function BadgeEarnedModal({
@@ -19,6 +21,7 @@ export default function BadgeEarnedModal({
   isOpen,
   onClose,
   onContinue,
+  continueLabel = "次の学習へ",
 }: BadgeEarnedModalProps) {
   useEffect(() => {
     if (isOpen) {
@@ -52,7 +55,7 @@ export default function BadgeEarnedModal({
           border: "border-amber-300",
           text: "text-amber-900",
           glow: "shadow-amber-400/50",
-          label: "Gold 認定",
+          label: "ゴールド認定",
         };
       case "silver":
         return {
@@ -60,7 +63,7 @@ export default function BadgeEarnedModal({
           border: "border-slate-300",
           text: "text-slate-800",
           glow: "shadow-slate-400/50",
-          label: "Silver 認定",
+          label: "シルバー認定",
         };
       default:
         return {
@@ -68,7 +71,7 @@ export default function BadgeEarnedModal({
           border: "border-amber-600",
           text: "text-white",
           glow: "shadow-orange-500/50",
-          label: "Bronze 認定",
+          label: "ブロンズ認定",
         };
     }
   };
@@ -76,13 +79,14 @@ export default function BadgeEarnedModal({
   const tierStyle = getTierStyle(badge.badge_tier);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="コース修了・バッジ獲得"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm animate-in fade-in duration-200"
+    <Modal
+      open={isOpen && Boolean(badge)}
+      onClose={onClose}
+      size="lg"
+      noBodyPadding
+      ariaLabel="コース修了・バッジ獲得"
     >
-      <div className="bg-white dark:bg-[#161d2d] rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100 dark:border-slate-800 relative overflow-hidden text-center transform transition-all scale-100">
+      <div className="p-6 sm:p-8 relative overflow-hidden text-center">
         {/* 背景装飾 */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-32 bg-gradient-to-b from-blue-100/60 dark:from-blue-900/30 to-transparent rounded-full blur-2xl pointer-events-none" />
 
@@ -180,12 +184,12 @@ export default function BadgeEarnedModal({
               onClick={onContinue}
               className="flex-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-sm font-semibold hover:from-blue-700 hover:to-indigo-700 shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>次の学習へ</span>
+              <span>{continueLabel}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -113,19 +113,23 @@ export function calculateJobReadiness(
   userSkills: UserSkillSummary[],
   jobType?: JobType | null
 ): number | null {
-  if (!jobType || !jobType.benchmarks || jobType.benchmarks.length === 0) {
+  if (!jobType || !jobType.benchmarks) {
     return null;
   }
 
-  let metCount = 0;
-  for (const benchmark of jobType.benchmarks) {
-    const userSk = userSkills.find((s) => s.skill_id === benchmark.skill_id);
-    if (userSk && userSk.level >= benchmark.target_level) {
-      metCount++;
-    }
+  const validBenchmarks = jobType.benchmarks.filter((b) => b.target_level > 0);
+  if (validBenchmarks.length === 0) {
+    return null;
   }
 
-  return Math.round((metCount / jobType.benchmarks.length) * 100);
+  let achievedScore = 0;
+  for (const benchmark of validBenchmarks) {
+    const userSk = userSkills.find((s) => s.skill_id === benchmark.skill_id);
+    const currentLvl = userSk?.level ?? 1;
+    achievedScore += Math.min(1.0, currentLvl / benchmark.target_level);
+  }
+
+  return Math.round((achievedScore / validBenchmarks.length) * 100);
 }
 
 /**

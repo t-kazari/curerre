@@ -3,7 +3,7 @@
 import React from "react";
 import { ScrollText, Download, RefreshCw } from "lucide-react";
 import { RoleGuard } from "@/components/shared/RoleGuard";
-import { Button, LoadingState, PageHeader } from "@/components/ui";
+import { Button, ErrorState, LoadingState, PageHeader } from "@/components/ui";
 import { ROLE_GROUPS } from "@/lib/auth/rbac";
 import {
   useAdminAuditLogs,
@@ -15,7 +15,7 @@ function AdminAuditLogsContent() {
   const vm = useAdminAuditLogs();
 
   return (
-    <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6 pb-16">
+    <div className="space-y-6 pb-16">
       <PageHeader
         eyebrow={
           <>
@@ -65,12 +65,11 @@ function AdminAuditLogsContent() {
       {vm.loading && !vm.data ? (
         <LoadingState message="監査ログを読み込んでいます..." />
       ) : vm.error && !vm.data ? (
-        <div className="rounded-2xl bg-surface-card border border-rose-200 dark:border-rose-900/60 p-8 text-center space-y-3">
-          <p className="text-sm font-bold text-foreground">{vm.error}</p>
-          <Button variant="primary" size="sm" onClick={() => void vm.loadLogs()}>
-            再試行
-          </Button>
-        </div>
+        <ErrorState
+          title="監査ログの読み込みに失敗しました"
+          description={vm.error}
+          onRetry={() => void vm.loadLogs()}
+        />
       ) : (
         <AuditLogTable
           logs={vm.data?.logs ?? []}

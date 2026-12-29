@@ -39,12 +39,12 @@ export function StudyGroupsPanel({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                  <th className="py-3 px-4">グループ名</th>
-                  <th className="py-3 px-4">カテゴリ</th>
-                  <th className="py-3 px-4 text-right">メンバー数</th>
-                  <th className="py-3 px-4 text-right">開催イベント数</th>
-                  <th className="py-3 px-4">状態</th>
-                  <th className="py-3 px-4 text-right">操作</th>
+                  <th className="py-3 px-3">グループ名</th>
+                  <th className="py-3 px-3">カテゴリ</th>
+                  <th className="py-3 px-3 text-right">メンバー数</th>
+                  <th className="py-3 px-3 text-right">開催イベント数</th>
+                  <th className="py-3 px-3">状態</th>
+                  <th className="py-3 px-3 text-right">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs sm:text-sm">
@@ -55,7 +55,7 @@ export function StudyGroupsPanel({
                       !group.is_active ? "opacity-75 bg-slate-50/50 dark:bg-slate-900/30" : ""
                     }`}
                   >
-                    <td className="py-3 px-4 max-w-md">
+                    <td className="py-3 px-3 max-w-[260px] xl:max-w-xs">
                       <div className="flex items-start gap-2.5">
                         <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 mt-0.5">
                           <DynamicIcon iconKey={group.icon_name} className="w-4 h-4" />
@@ -73,7 +73,7 @@ export function StudyGroupsPanel({
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       {group.category_name ? (
                         <Badge variant="info" size="sm">
                           {group.category_name}
@@ -84,19 +84,19 @@ export function StudyGroupsPanel({
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
                       <span className="inline-flex items-center gap-1 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                         <Users className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
                         {group.member_count} 名
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
                       <span className="inline-flex items-center gap-1 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                         <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
                         {group.event_count} 件
                       </span>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       {group.is_active ? (
                         <Badge variant="success" size="sm" dot>
                           有効
@@ -107,7 +107,7 @@ export function StudyGroupsPanel({
                         </Badge>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <Button
                           variant="secondary"
@@ -118,10 +118,11 @@ export function StudyGroupsPanel({
                           編集
                         </Button>
                         <Button
-                          variant="danger"
+                          variant="ghost"
                           size="sm"
                           onClick={() => onDelete(group)}
                           leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                           title={
                             group.event_count > 0
                               ? `開催イベントが ${group.event_count} 件あります`

@@ -57,6 +57,7 @@ export function CourseTracksTab({ vm, allCourses }: CourseTracksTabProps) {
             onDelete={vm.requestDeleteTrack}
             onTogglePublish={(track) => void vm.handleTogglePublish(track)}
             togglingTrackId={vm.togglingTrackId}
+            hideCreateButton
           />
         )}
       </div>

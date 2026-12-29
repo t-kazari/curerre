@@ -1,11 +1,19 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useId } from "react";
 import Link from "next/link";
 import { useCurrentUser } from "@/context/UserContext";
+import { useToast } from "@/context/ToastContext";
 import { RoleGuard } from "@/components/shared/RoleGuard";
+import { ErrorState, LoadingState, Tabs, type TabItem } from "@/components/ui";
 import { RoleBadge } from "@/components/ui/RoleBadge";
+import {
+  useUrlQueryState,
+  readUrlQueryParam,
+  updateUrlQueryParams,
+} from "@/hooks/useUrlQueryState";
 import { ROLE_GROUPS, isManagerOrAdmin } from "@/lib/auth/rbac";
+import { getErrorMessage } from "@/lib/errors";
 import {
   fetchSkillMatrix,
   fetchDepartmentHeatmap,
@@ -21,27 +29,63 @@ import {
   RefreshCw,
   Info,
   Check,
+  FileText,
+  Target,
 } from "lucide-react";
+
+type MatrixTabKey = "matrix" | "heatmap";
+
+function isValidMatrixTab(value: string): value is MatrixTabKey {
+  return value === "matrix" || value === "heatmap";
+}
 
 export default function SkillMatrixPage() {
   const { currentUser } = useCurrentUser();
+  const { showToast } = useToast();
+  const gapCheckboxId = useId();
 
   // 権限チェック: admin または manager
   const isAuthorized = isManagerOrAdmin(currentUser);
 
-  // タブ状態
-  const [activeTab, setActiveTab] = useState<"matrix" | "heatmap">("matrix");
+  // タブ状態（URLクエリ同期）
+  const [activeTab, setActiveTab] = useUrlQueryState<MatrixTabKey>(
+    "tab",
+    "matrix",
+    isValidMatrixTab
+  );
 
   // データ状態
   const [matrixData, setMatrixData] = useState<SkillMatrixResponse | null>(null);
   const [heatmapData, setHeatmapData] = useState<DepartmentHeatmapResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  // フィルター状態
-  const [selectedDepartment, setSelectedDepartment] = useState<string>("");
-  const [selectedJobTypeId, setSelectedJobTypeId] = useState<string>("");
-  const [searchQuery, setSearchQuery] = useState("");
+  // フィルター状態（URLクエリパラメータから初期値復元・SSRセーフ）
+  const [selectedDepartment, setSelectedDepartment] = useState<string>(
+    () => readUrlQueryParam("department") ?? ""
+  );
+  const [selectedJobTypeId, setSelectedJobTypeId] = useState<string>(
+    () => readUrlQueryParam("job_type_id") ?? ""
+  );
+  const [searchQuery, setSearchQuery] = useState<string>(
+    () => readUrlQueryParam("q") ?? ""
+  );
   const [showGapMode, setShowGapMode] = useState(false);
+
+  const handleDepartmentChange = useCallback((value: string) => {
+    setSelectedDepartment(value);
+    updateUrlQueryParams({ department: value || null });
+  }, []);
+
+  const handleJobTypeChange = useCallback((value: string) => {
+    setSelectedJobTypeId(value);
+    updateUrlQueryParams({ job_type_id: value || null });
+  }, []);
+
+  const handleSearchChange = useCallback((value: string) => {
+    setSearchQuery(value);
+    updateUrlQueryParams({ q: value || null });
+  }, []);
 
   // データロード
   const loadData = useCallback(async () => {
@@ -50,6 +94,7 @@ export default function SkillMatrixPage() {
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const [mat, heat] = await Promise.all([
         fetchSkillMatrix(
@@ -63,6 +108,7 @@ export default function SkillMatrixPage() {
       setHeatmapData(heat);
     } catch (err: unknown) {
       console.error("Failed to fetch matrix data:", err);
+      setError(getErrorMessage(err, "スキルマトリクスデータの取得に失敗しました"));
     } finally {
       setLoading(false);
     }
@@ -106,6 +152,7 @@ export default function SkillMatrixPage() {
       );
     } catch (err) {
       console.error("Failed to export CSV:", err);
+      showToast(getErrorMessage(err, "CSVエクスポートに失敗しました"), "error");
     } finally {
       setExportingCsv(false);
     }
@@ -153,15 +200,32 @@ export default function SkillMatrixPage() {
     return "bg-slate-100 dark:bg-slate-900/60 text-slate-600 dark:text-slate-400 dark:border dark:border-slate-800";
   };
 
+  const tabItems = useMemo<TabItem<MatrixTabKey>[]>(
+    () => [
+      {
+        id: "matrix",
+        label: "社員別スキルマトリクス",
+        icon: <Grid className="w-4 h-4" />,
+        count: matrixData ? matrixData.total_users : undefined,
+      },
+      {
+        id: "heatmap",
+        label: "部署別ケイパビリティ・ヒートマップ",
+        icon: <BarChart3 className="w-4 h-4" />,
+      },
+    ],
+    [matrixData]
+  );
+
   return (
     <RoleGuard
       allow={ROLE_GROUPS.MANAGERS}
       title="アクセス権限がありません"
       description="全社スキルマトリクスおよびケイパビリティ・ヒートマップは、管理者（admin）または管理職（manager）のみが閲覧可能です。"
     >
-      <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+      <div className="space-y-6">
       {/* ページヘッダー */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-sm">
@@ -169,7 +233,7 @@ export default function SkillMatrixPage() {
             </div>
             <div>
               <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">全社スキルマトリクス & ヒートマップ</h1>
-              <p className="text-sm text-slate-500 mt-0.5">
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                 全社員の保有スキル分布、職種要件とのギャップ、および組織ケイパビリティを一元把握します。
               </p>
             </div>
@@ -183,7 +247,7 @@ export default function SkillMatrixPage() {
             disabled={!currentUser || exportingCsv}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 shadow-xs transition cursor-pointer disabled:opacity-50"
           >
-            <Download className="w-4 h-4 text-slate-500" />
+            <Download className="w-4 h-4 text-slate-500 dark:text-slate-400" />
             <span>{exportingCsv ? "出力中..." : "CSVエクスポート"}</span>
           </button>
           <button
@@ -199,37 +263,21 @@ export default function SkillMatrixPage() {
       </div>
 
       {/* タブ切り替え */}
-      <div className="flex border-b border-slate-200 space-x-8">
-        <button
-          onClick={() => setActiveTab("matrix")}
-          className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition ${
-            activeTab === "matrix"
-              ? "border-indigo-600 text-indigo-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <Grid className="w-4 h-4" />
-          <span>社員別スキルマトリクス ({matrixData?.total_users || 0} 名)</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("heatmap")}
-          className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition ${
-            activeTab === "heatmap"
-              ? "border-indigo-600 text-indigo-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <BarChart3 className="w-4 h-4" />
-          <span>部署別ケイパビリティ・ヒートマップ</span>
-        </button>
-      </div>
+      <Tabs<MatrixTabKey>
+        variant="underline"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={tabItems}
+      />
 
       {loading && !matrixData ? (
-        <div className="py-24 text-center">
-          <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-indigo-600 border-t-transparent"></div>
-          <p className="mt-3 text-sm text-slate-500">全社スキルデータを集計中...</p>
-        </div>
+        <LoadingState message="全社スキルデータを集計中..." />
+      ) : !loading && error && !matrixData ? (
+        <ErrorState
+          title="スキルマトリクスの読み込みに失敗しました"
+          description={error}
+          onRetry={() => void loadData()}
+        />
       ) : activeTab === "matrix" ? (
         /* ========================================================
            タブ 1: 個人別スキルマトリクス
@@ -245,7 +293,7 @@ export default function SkillMatrixPage() {
                   type="text"
                   placeholder="社員名・部署・職種で検索..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => handleSearchChange(e.target.value)}
                   className="w-full pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
@@ -253,7 +301,7 @@ export default function SkillMatrixPage() {
               {/* 部署フィルター */}
               <select
                 value={selectedDepartment}
-                onChange={(e) => setSelectedDepartment(e.target.value)}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
                 className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
               >
                 <option value="">すべての部署</option>
@@ -267,7 +315,7 @@ export default function SkillMatrixPage() {
               {/* 職種フィルター */}
               <select
                 value={selectedJobTypeId}
-                onChange={(e) => setSelectedJobTypeId(e.target.value)}
+                onChange={(e) => handleJobTypeChange(e.target.value)}
                 className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
               >
                 <option value="">すべての職種</option>
@@ -281,8 +329,12 @@ export default function SkillMatrixPage() {
 
             {/* ギャップモード切替トグル */}
             <div className="flex items-center gap-2 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 select-none">
-              <label className="text-xs font-semibold text-slate-700 cursor-pointer flex items-center gap-2">
+              <label
+                htmlFor={gapCheckboxId}
+                className="text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer flex items-center gap-2"
+              >
                 <input
+                  id={gapCheckboxId}
                   type="checkbox"
                   checked={showGapMode}
                   onChange={(e) => setShowGapMode(e.target.checked)}
@@ -290,7 +342,7 @@ export default function SkillMatrixPage() {
                 />
                 <span>職種目標ギャップ表示</span>
               </label>
-              <div className="text-[11px] text-slate-400 border-l border-slate-200 pl-2">
+              <div className="text-[11px] text-slate-400 dark:text-slate-500 border-l border-slate-200 dark:border-slate-700 pl-2">
                 {showGapMode ? "要件との差分を表示中" : "通常レベル表示"}
               </div>
             </div>
@@ -362,13 +414,13 @@ export default function SkillMatrixPage() {
                   <tr className="border-b border-slate-200 dark:border-slate-800">
                     <th
                       rowSpan={2}
-                      className="sticky left-0 z-30 bg-slate-100 dark:bg-[#161d2d] p-3 font-bold text-slate-800 dark:text-slate-100 min-w-[180px] border-r border-slate-200 dark:border-slate-800 shadow-xs"
+                      className="sticky left-0 z-30 bg-slate-100 dark:bg-[#161d2d] p-3 font-bold text-slate-800 dark:text-slate-100 w-[180px] min-w-[180px] max-w-[180px] border-r border-slate-200 dark:border-slate-800 shadow-xs"
                     >
                       社員情報 (氏名 / 部署)
                     </th>
                     <th
                       rowSpan={2}
-                      className="sticky left-[180px] z-30 bg-slate-100 dark:bg-[#161d2d] p-3 font-bold text-slate-800 dark:text-slate-100 min-w-[150px] border-r border-slate-200 dark:border-slate-800 shadow-xs"
+                      className="sticky left-[180px] z-30 bg-slate-100 dark:bg-[#161d2d] p-3 font-bold text-slate-800 dark:text-slate-100 w-[160px] min-w-[160px] max-w-[160px] border-r border-slate-200 dark:border-slate-800 shadow-xs"
                     >
                       希望職種 / メンター
                     </th>
@@ -411,7 +463,7 @@ export default function SkillMatrixPage() {
                     <tr>
                       <td
                         colSpan={3 + (matrixData?.skills.length || 0)}
-                        className="p-12 text-center text-slate-500"
+                        className="p-12 text-center text-slate-500 dark:text-slate-400"
                       >
                         該当する社員が見つかりませんでした。
                       </td>
@@ -420,26 +472,48 @@ export default function SkillMatrixPage() {
                     filteredRows.map((row) => (
                       <tr key={row.user_id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
                         {/* 社員情報（固定列 1） */}
-                        <td className="sticky left-0 z-10 bg-white dark:bg-[#121824] p-3 border-r border-slate-200/80 dark:border-slate-800 shadow-xs">
-                          <div className="flex items-center gap-2">
+                        <td className="sticky left-0 z-10 bg-white dark:bg-[#121824] p-3 w-[180px] min-w-[180px] max-w-[180px] border-r border-slate-200/80 dark:border-slate-800 shadow-xs">
+                          <div className="flex items-center gap-2 min-w-0">
                             <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-blue-500 text-white font-bold text-xs flex items-center justify-center flex-shrink-0">
                               {row.user_name.slice(0, 1)}
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <Link
-                                href={`/talent`}
+                                href={`/talent?q=${encodeURIComponent(row.user_name)}`}
                                 className="font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition truncate block"
-                                title={row.user_name}
+                                title={`${row.user_name}（タレント検索で開く）`}
                               >
                                 {row.user_name}
                               </Link>
-                              <span className="text-[11px] text-slate-400 block truncate">{row.department}</span>
+                              <div className="flex items-center justify-between gap-1 mt-0.5">
+                                <span className="text-[11px] text-slate-400 dark:text-slate-400 block truncate">
+                                  {row.department}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <Link
+                                    href={`/career/${row.user_id}`}
+                                    className="text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                                    title="業務経歴書を表示"
+                                    aria-label={`${row.user_name}の業務経歴書`}
+                                  >
+                                    <FileText className="w-3 h-3" />
+                                  </Link>
+                                  <Link
+                                    href={`/growth?userId=${row.user_id}`}
+                                    className="text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                                    title="1on1・目標管理を表示"
+                                    aria-label={`${row.user_name}の1on1・目標管理`}
+                                  >
+                                    <Target className="w-3 h-3" />
+                                  </Link>
+                                </div>
+                              </div>
                             </div>
                           </div>
                         </td>
 
                         {/* 希望職種 & メンター（固定列 2） */}
-                        <td className="sticky left-[180px] z-10 bg-white dark:bg-[#121824] p-3 border-r border-slate-200/80 dark:border-slate-800 shadow-xs">
+                        <td className="sticky left-[180px] z-10 bg-white dark:bg-[#121824] p-3 w-[160px] min-w-[160px] max-w-[160px] border-r border-slate-200/80 dark:border-slate-800 shadow-xs">
                           <span className="font-medium text-slate-700 dark:text-slate-200 block truncate" title={row.target_job_type_name || "未設定"}>
                             {row.target_job_type_name || "未設定"}
                           </span>

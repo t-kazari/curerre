@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import {
   ArrowRight,
   BookOpen,
@@ -25,6 +26,8 @@ export interface TracksPanelProps {
   onDelete: (track: AdminLearningTrackItem) => void;
   onTogglePublish?: (track: AdminLearningTrackItem) => void;
   togglingTrackId?: number | null;
+  hideCreateButton?: boolean;
+  showCourseAdminLink?: boolean;
 }
 
 export function TracksPanel({
@@ -35,6 +38,8 @@ export function TracksPanel({
   onDelete,
   onTogglePublish,
   togglingTrackId = null,
+  hideCreateButton = false,
+  showCourseAdminLink = false,
 }: TracksPanelProps) {
   return (
     <div className="space-y-4">
@@ -46,15 +51,25 @@ export function TracksPanel({
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
             職種別・テーマ別の学習ロードマップと配下コースの学習順序を編成します。
           </p>
+          {showCourseAdminLink && (
+            <Link
+              href="/admin/courses?tab=tracks"
+              className="inline-flex items-center gap-1 mt-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 transition-colors"
+            >
+              コース編集・管理のトラックタブへ →
+            </Link>
+          )}
         </div>
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={onCreate}
-          leftIcon={<Plus className="w-3.5 h-3.5" />}
-        >
-          トラックを作成
-        </Button>
+        {!hideCreateButton && (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={onCreate}
+            leftIcon={<Plus className="w-3.5 h-3.5" />}
+          >
+            トラックを作成
+          </Button>
+        )}
       </div>
 
       {tracks.length === 0 ? (
@@ -159,10 +174,11 @@ export function TracksPanel({
                       編集
                     </Button>
                     <Button
-                      variant="danger"
+                      variant="ghost"
                       size="sm"
                       onClick={() => onDelete(track)}
                       leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                      className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                     >
                       削除
                     </Button>

@@ -59,7 +59,19 @@ export function ReleaseAlertTab({ releasingSoon }: ReleaseAlertTabProps) {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href={`/talent?q=${encodeURIComponent(a.user_name)}&avail=releasing_soon`}
+                className="px-3 py-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold"
+              >
+                次案件マッチング
+              </Link>
+              <Link
+                href={`/growth?userId=${a.user_id}`}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold"
+              >
+                1on1・目標
+              </Link>
               <Link
                 href={`/career/${a.user_id}`}
                 className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"

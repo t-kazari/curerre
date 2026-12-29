@@ -10,6 +10,9 @@ export interface GrowthAccessibleMember {
   target_job_type_name?: string | null;
   is_self: boolean;
   relation_label: string;
+  pending_endorsements_count?: number;
+  goals_in_progress_count?: number;
+  latest_condition_score?: number | null;
 }
 
 export interface GrowthSkillGapItem {
@@ -28,6 +31,17 @@ export interface GrowthRecentSkillHistoryItem {
   previous_level: number;
   new_level: number;
   created_at: string;
+}
+
+export interface GrowthActiveProjectBrief {
+  assignment_id: number;
+  project_id: number;
+  project_name: string;
+  account_name?: string | null;
+  role_name?: string | null;
+  allocation_percentage: number;
+  end_date?: string | null;
+  is_releasing_soon: boolean;
 }
 
 export interface GrowthMemberSummary {
@@ -51,6 +65,9 @@ export interface GrowthMemberSummary {
   pending_action_items_count: number;
   pending_endorsements_count: number;
   endorsed_skills_count: number;
+  active_projects?: GrowthActiveProjectBrief[];
+  total_allocation_pct?: number;
+  has_releasing_soon_project?: boolean;
 }
 
 export type GoalCategory = "skill" | "career" | "project" | "other";

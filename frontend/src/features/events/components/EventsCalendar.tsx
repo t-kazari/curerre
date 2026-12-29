@@ -1,5 +1,5 @@
 import React from "react";
-import { Calendar as CalendarIcon } from "lucide-react";
+import { Calendar as CalendarIcon, ChevronUp } from "lucide-react";
 import type { StudyEvent } from "@/lib/api";
 import type { CalendarDayCell } from "../hooks/useEventsPage";
 
@@ -8,6 +8,7 @@ export interface EventsCalendarProps {
   eventsByDate: Record<string, StudyEvent[]>;
   selectedDate: string | null;
   onSelectDate: (dateStr: string | null) => void;
+  onCollapse?: () => void;
 }
 
 export function EventsCalendar({
@@ -15,17 +16,31 @@ export function EventsCalendar({
   eventsByDate,
   selectedDate,
   onSelectDate,
+  onCollapse,
 }: EventsCalendarProps) {
   const todayStr = new Date().toISOString().split("T")[0];
 
   return (
     <div className="lg:col-span-5 bg-white dark:bg-[#131d31] p-5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] shadow-xs">
-      <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100 dark:border-white/[0.06]">
+      <div className="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100 dark:border-white/[0.06]">
         <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
           <CalendarIcon className="w-3.5 h-3.5 text-slate-500" />
           <span>月間スケジュール</span>
         </h3>
-        <span className="text-[11px] text-slate-400 font-mono">日付クリックで絞込</span>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-slate-400 font-mono">日付クリックで絞込</span>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              title="カレンダーを折りたたむ"
+              aria-label="カレンダーを折りたたむ"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <ChevronUp className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center text-xs font-bold text-slate-400 dark:text-slate-500 mb-2">

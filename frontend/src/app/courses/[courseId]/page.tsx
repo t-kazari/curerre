@@ -2,12 +2,14 @@
 
 import React, { useState, useEffect, useCallback, useRef, use } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
 import {
   CourseDetail,
   LessonDetail,
   fetchCourseDetail,
+  fetchLearningTracks,
   fetchLessonDetail,
   fetchUserBadges,
   LessonCompleteResponse,
@@ -35,6 +37,12 @@ import {
 
 type CourseViewMode = "overview" | "lesson" | "quiz";
 
+const CONTENT_TYPE_LABELS: Record<string, string> = {
+  markdown: "記事",
+  video: "動画",
+  slide: "スライド",
+};
+
 interface CourseDetailPageProps {
   params: Promise<{ courseId: string }>;
 }
@@ -43,10 +51,12 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
   const resolvedParams = use(params);
   const courseId = Number(resolvedParams.courseId);
 
+  const router = useRouter();
   const { currentUser } = useCurrentUser();
   const { showToast } = useToast();
 
   const [course, setCourse] = useState<CourseDetail | null>(null);
+  const [nextCourse, setNextCourse] = useState<CourseDetail | null>(null);
   const [currentLesson, setCurrentLesson] = useState<LessonDetail | null>(null);
   const [viewMode, setViewMode] = useState<CourseViewMode>("overview");
   const [loading, setLoading] = useState(true);
@@ -174,6 +184,47 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
       active = false;
     };
   }, [loadCourseAndLesson]);
+
+  // 修了モーダル「次のコースへ」遷移先（同一トラック未修了コース → 他トラック未修了コース → コース一覧）
+  const activeCourseId = course?.id;
+  useEffect(() => {
+    if (!currentUser || !activeCourseId) return;
+    let active = true;
+    fetchLearningTracks(currentUser.id)
+      .then((tracks) => {
+        if (!active) return;
+        const currentTrack = tracks.find((t) => t.courses.some((c) => c.id === activeCourseId));
+        let candidate: CourseDetail | undefined;
+
+        if (currentTrack) {
+          const currentIndex = currentTrack.courses.findIndex((c) => c.id === activeCourseId);
+          const remainingInTrack = [
+            ...currentTrack.courses.slice(currentIndex + 1),
+            ...currentTrack.courses.slice(0, currentIndex),
+          ];
+          candidate = remainingInTrack.find((c) => c.user_status !== "completed");
+        }
+
+        if (!candidate) {
+          for (const t of tracks) {
+            if (currentTrack && t.id === currentTrack.id) continue;
+            const found = t.courses.find((c) => c.id !== activeCourseId && c.user_status !== "completed");
+            if (found) {
+              candidate = found;
+              break;
+            }
+          }
+        }
+
+        setNextCourse(candidate ?? null);
+      })
+      .catch(() => {
+        if (active) setNextCourse(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser, activeCourseId]);
 
   const handleSelectOverview = () => {
     setViewMode("overview");
@@ -320,12 +371,13 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
         onClose={() => setIsBadgeModalOpen(false)}
         onContinue={() => {
           setIsBadgeModalOpen(false);
-          setViewMode("overview");
+          router.push(nextCourse ? `/courses/${nextCourse.id}` : "/courses");
         }}
+        continueLabel={nextCourse ? "次のコースへ" : "コース一覧へ"}
       />
 
       {/* トップナビゲーションバー */}
-      <div className="bg-white dark:bg-[#0e131f] border-b border-slate-200/80 dark:border-slate-800 sticky top-14 z-20 px-4 sm:px-6 py-3">
+      <div className="bg-white dark:bg-[#0e131f] border-b border-slate-200/80 dark:border-slate-800 sticky top-16 z-20 px-4 sm:px-6 py-3">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link
@@ -402,7 +454,7 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
             className={`md:col-span-4 lg:col-span-4 space-y-4 ${
               sidebarOpen
                 ? "block fixed inset-0 z-40 bg-white dark:bg-[#0e131f] p-6 overflow-y-auto"
-                : "hidden md:block"
+                : "hidden md:block md:sticky md:top-28 md:max-h-[calc(100vh-8rem)] md:overflow-y-auto"
             }`}
           >
             {sidebarOpen && (
@@ -512,8 +564,8 @@ export default function CourseDetailPage({ params }: CourseDetailPageProps) {
                           {lesson.title}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 uppercase">
-                            {lesson.content_type}
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                            {CONTENT_TYPE_LABELS[lesson.content_type] ?? lesson.content_type}
                           </span>
                           {hasLessonQuiz && isPassed && (
                             <span

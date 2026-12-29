@@ -186,10 +186,11 @@ export function OptionsPanel({
                           編集
                         </Button>
                         <Button
-                          variant="danger"
+                          variant="ghost"
                           size="sm"
                           onClick={() => onDelete(opt)}
                           leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                         >
                           削除
                         </Button>

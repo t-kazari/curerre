@@ -27,6 +27,46 @@ import QuizView from "@/components/lms/QuizView";
 import { useToast } from "@/context/ToastContext";
 import { getErrorMessage } from "@/lib/errors";
 
+function normalizeHeadingText(text: string): string {
+  return text
+    .trim()
+    .replace(/^\d+[\.\s:：、\-]+/, "")
+    .trim()
+    .toLowerCase();
+}
+
+function stripDuplicateLeadingHeading(body: string, lessonTitle: string): string {
+  const lines = body.split(/\r?\n/);
+  const firstNonEmptyIdx = lines.findIndex((line) => line.trim() !== "");
+  if (firstNonEmptyIdx === -1) return body;
+
+  const firstLine = lines[firstNonEmptyIdx].trim();
+  if (!firstLine.startsWith("# ")) return body;
+
+  const normalizedHeading = normalizeHeadingText(firstLine.slice(2));
+  const normalizedTitle = normalizeHeadingText(lessonTitle);
+  if (!normalizedHeading || !normalizedTitle) return body;
+
+  const isExactMatch = normalizedHeading === normalizedTitle;
+  const isContainedMatch =
+    (normalizedHeading.length >= 4 && normalizedTitle.includes(normalizedHeading)) ||
+    (normalizedTitle.length >= 4 && normalizedHeading.includes(normalizedTitle));
+
+  if (!isExactMatch && !isContainedMatch) return body;
+
+  let nextIdx = firstNonEmptyIdx + 1;
+  while (nextIdx < lines.length && lines[nextIdx].trim() === "") {
+    nextIdx += 1;
+  }
+  return lines.slice(nextIdx).join("\n");
+}
+
+const CONTENT_TYPE_LABELS: Record<string, string> = {
+  markdown: "記事",
+  video: "動画",
+  slide: "スライド",
+};
+
 interface LessonViewerProps {
   lesson: LessonDetail;
   courseId: number;
@@ -110,6 +150,10 @@ export default function LessonViewer({
     onLessonQuizSubmitted?.(res);
   };
 
+  const renderedContentBody = lesson.content_body
+    ? stripDuplicateLeadingHeading(lesson.content_body, lesson.title)
+    : "";
+
   const nextActionHandler = nextLesson
     ? () => onNavigateLesson(nextLesson.id)
     : hasQuiz && onNavigateQuiz
@@ -130,11 +174,11 @@ export default function LessonViewer({
             <span className="bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-transparent dark:border-blue-800/60 text-xs font-bold px-2.5 py-1 rounded-md">
               単元 {currentIndex + 1} / {allLessons.length}
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold flex items-center gap-1">
+            <span className="text-xs text-slate-500 dark:text-slate-400 tracking-wider font-semibold flex items-center gap-1">
               {lesson.content_type === "video" && <PlayCircle className="w-3.5 h-3.5 text-red-500" />}
               {lesson.content_type === "slide" && <Presentation className="w-3.5 h-3.5 text-amber-500" />}
               {lesson.content_type === "markdown" && <FileText className="w-3.5 h-3.5 text-blue-500" />}
-              {lesson.content_type}
+              {CONTENT_TYPE_LABELS[lesson.content_type] ?? lesson.content_type}
             </span>
 
             {hasLessonQuiz && (
@@ -215,9 +259,9 @@ export default function LessonViewer({
         )}
 
         {/* Markdown本文 */}
-        {lesson.content_body && (
+        {renderedContentBody && (
           <MarkdownRenderer
-            content={lesson.content_body}
+            content={renderedContentBody}
             variant="lesson"
             className="prose prose-slate dark:prose-invert max-w-none"
           />
@@ -289,6 +333,7 @@ export default function LessonViewer({
                 userId={userId}
                 embedded
                 quizPassed={isLessonQuizPassed}
+                completedViaCourseQuiz={isCompletedViaCourseQuiz}
                 bestScore={lesson.quiz_best_score ?? null}
                 attemptsCount={lesson.quiz_attempts_count ?? 0}
                 isRequired={isRequiredQuiz}

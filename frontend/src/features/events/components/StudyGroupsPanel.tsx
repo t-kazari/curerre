@@ -21,19 +21,19 @@ export function StudyGroupsPanel({
 }: StudyGroupsPanelProps) {
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
             社内コミュニティ・分科会一覧
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            興味のある技術テーマや資格対策のギルドに参加して、仲間と一緒にスキルアップしましょう。
+            興味のある技術テーマや資格対策の勉強会チームに参加して、仲間と一緒にスキルアップしましょう。
           </p>
         </div>
         <button
           type="button"
           onClick={onOpenGroupModal}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs text-xs font-bold rounded-lg transition-all cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>新しいチームを作る</span>
@@ -66,11 +66,11 @@ export function StudyGroupsPanel({
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 shadow-2xs">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 shadow-2xs shrink-0">
                       <DynamicIcon iconKey={g.icon} className="w-5 h-5" />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <h4 className="text-base font-bold text-slate-900 dark:text-white leading-snug">
                         {g.name}
                       </h4>
@@ -81,7 +81,7 @@ export function StudyGroupsPanel({
                   </div>
 
                   {g.is_member && (
-                    <Badge variant="success" size="sm">
+                    <Badge variant="success" size="sm" className="whitespace-nowrap shrink-0">
                       参加中
                     </Badge>
                   )}
@@ -124,7 +124,7 @@ export function StudyGroupsPanel({
                   type="button"
                   onClick={() => onToggleMembership(g.id, g.is_member)}
                   disabled={actionLoading === `group-${g.id}` || g.is_leader}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     g.is_leader
                       ? "bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-200 dark:border-slate-700"
                       : g.is_member

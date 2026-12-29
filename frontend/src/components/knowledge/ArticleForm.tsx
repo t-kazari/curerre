@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { getErrorMessage } from "@/lib/errors";
 import { MarkdownEditor } from "@/components/shared/MarkdownEditor";
+import { useBeforeUnloadGuard } from "@/hooks/useBeforeUnloadGuard";
 
 const DEFAULT_CONTENT = [
   "## 概要",
@@ -155,23 +156,34 @@ export default function ArticleForm({
   const router = useRouter();
   const { currentUser } = useCurrentUser();
 
-  const [title, setTitle] = useState(initialData?.title || "");
-  const [content, setContent] = useState(
-    initialData?.content !== undefined ? initialData.content : DEFAULT_CONTENT
-  );
+  const initialTitle = initialData?.title || "";
+  const initialContent =
+    initialData?.content !== undefined ? initialData.content : DEFAULT_CONTENT;
+  const initialSkillId = initialData?.skill_id || undefined;
+  const initialTags = initialData?.tags || [];
+  const initialIsPublished = initialData ? initialData.is_published : true;
+
+  const [title, setTitle] = useState(initialTitle);
+  const [content, setContent] = useState(initialContent);
   const [previousContent, setPreviousContent] = useState<string | null>(null);
-  const [skillId, setSkillId] = useState<number | undefined>(
-    initialData?.skill_id || undefined
-  );
-  const [tags, setTags] = useState<string[]>(initialData?.tags || []);
+  const [skillId, setSkillId] = useState<number | undefined>(initialSkillId);
+  const [tags, setTags] = useState<string[]>(initialTags);
   const [tagInput, setTagInput] = useState<string>("");
-  const [isPublished, setIsPublished] = useState<boolean>(
-    initialData ? initialData.is_published : true
-  );
+  const [isPublished, setIsPublished] = useState<boolean>(initialIsPublished);
 
   const [viewMode, setViewMode] = useState<"split" | "edit" | "preview">("split");
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isDirty =
+    title !== initialTitle ||
+    content !== initialContent ||
+    skillId !== initialSkillId ||
+    isPublished !== initialIsPublished ||
+    JSON.stringify(tags) !== JSON.stringify(initialTags) ||
+    tagInput.trim().length > 0;
+
+  useBeforeUnloadGuard(isDirty && !saving);
 
   const handleApplyTemplate = (templateContent: string) => {
     setPreviousContent(content);

@@ -356,7 +356,7 @@ export function MarkdownRenderer({
           >
             {cols.map((col, cIdx) => (
               <span key={cIdx} className="px-2">
-                {col.trim()}
+                {renderInlineMarkdown(col.trim(), variant)}
               </span>
             ))}
           </div>

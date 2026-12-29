@@ -20,6 +20,7 @@ import type {
   Skill,
 } from "@/lib/api";
 import type { ArticleSortKey } from "../hooks/useKnowledgePage";
+import { ErrorState } from "@/components/ui";
 
 export interface ArticlesTabProps {
   articles: ArticleSummary[];
@@ -35,6 +36,8 @@ export interface ArticlesTabProps {
   articleSkillFilter: number | undefined;
   onChangeSkillFilter: (skillId: number | undefined) => void;
   loadingArticles: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   rankingArticles: KnowledgeRankingItem[];
   loadingRanking: boolean;
   onToggleBookmark: (
@@ -42,6 +45,22 @@ export interface ArticlesTabProps {
     targetId: number,
     e?: React.MouseEvent
   ) => void;
+}
+
+function cleanExcerpt(excerpt: string | null | undefined): string {
+  if (!excerpt) return "";
+  const nonEmpty = excerpt
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const withoutLeadingHeading =
+    nonEmpty.length > 1 && /^#{1,6}\s+/.test(nonEmpty[0])
+      ? nonEmpty.slice(1)
+      : nonEmpty;
+  return withoutLeadingHeading
+    .map((line) => line.replace(/^#{1,6}\s+/, "").trim())
+    .filter((line) => line.length > 0)
+    .join(" ");
 }
 
 export function ArticlesTab({
@@ -58,12 +77,14 @@ export function ArticlesTab({
   articleSkillFilter,
   onChangeSkillFilter,
   loadingArticles,
+  error,
+  onRetry,
   rankingArticles,
   loadingRanking,
   onToggleBookmark,
 }: ArticlesTabProps) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="bg-white dark:bg-[#121824] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl">
           <button
@@ -169,7 +190,7 @@ export function ArticlesTab({
         </div>
       )}
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-slate-400 font-semibold shrink-0 flex items-center gap-1 mr-1">
           <Tag className="w-3.5 h-3.5" /> スキル・分野:
         </span>
@@ -206,6 +227,12 @@ export function ArticlesTab({
             <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 text-slate-400">
               記事を読み込み中...
             </div>
+          ) : error ? (
+            <ErrorState
+              title="記事の読み込みに失敗しました"
+              description={error}
+              onRetry={onRetry}
+            />
           ) : articles.length === 0 ? (
             <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
               <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-3" />
@@ -270,7 +297,7 @@ export function ArticlesTab({
                     </h3>
 
                     <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-3 leading-relaxed mb-3">
-                      {article.excerpt}
+                      {cleanExcerpt(article.excerpt)}
                     </p>
 
                     {article.tags && article.tags.length > 0 && (

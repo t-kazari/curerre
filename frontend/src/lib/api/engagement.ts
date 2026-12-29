@@ -92,6 +92,10 @@ export interface NextActionRoleSummary {
   incomplete_onboarding_subordinates_count: number;
   draft_courses_count: number;
   pending_drafts_count?: number;
+  pending_endorsements_count?: number;
+  overloaded_members_count?: number;
+  releasing_soon_count?: number;
+  unassigned_supervisor_users_count?: number;
 }
 
 export interface NextActionsResponse {

@@ -25,6 +25,7 @@ import {
   isManagerOrAdmin,
   canManageProjects,
   canAuthorCourses,
+  canAccessSkillAdmin,
 } from "@/lib/auth/rbac";
 
 export interface NavItem {
@@ -36,11 +37,28 @@ export interface NavItem {
   badge?: string;
 }
 
+export type AdminNavGroupKey = "projects" | "people" | "learning" | "system";
+
+export const ADMIN_NAV_GROUP_LABELS: Record<AdminNavGroupKey, string> = {
+  projects: "営業・案件",
+  people: "人材・評価・分析",
+  learning: "学習・ナレッジ運用",
+  system: "システム管理",
+};
+
+export const ADMIN_NAV_GROUP_ORDER: AdminNavGroupKey[] = [
+  "projects",
+  "people",
+  "learning",
+  "system",
+];
+
 export interface AdminNavItem {
   href: string;
   label: string;
   icon: LucideIcon;
   desc: string;
+  group: AdminNavGroupKey;
 }
 
 export interface PersonalQuickLink {
@@ -57,7 +75,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: "学習コース",
     shortLabel: "学習",
     icon: BookOpen,
-    badge: "NEW",
   },
   { href: "/knowledge", label: "ナレッジ", icon: FileCode },
   { href: "/events", label: "イベント・勉強会", shortLabel: "イベント", icon: Calendar },
@@ -87,6 +104,7 @@ export function getAdminNavItems(currentUser: AuthUser | null): AdminNavItem[] {
             label: "アカウント・案件管理",
             icon: Briefcase,
             desc: "顧客アカウント・配下案件・稼働率管理",
+            group: "projects" as const,
           },
         ]
       : []),
@@ -94,9 +112,10 @@ export function getAdminNavItems(currentUser: AuthUser | null): AdminNavItem[] {
       ? [
           {
             href: "/admin/courses",
-            label: "コース管理 (CMS)",
+            label: "コース編集・管理",
             icon: Edit3,
             desc: "学習コース・単元・クイズ編集",
+            group: "learning" as const,
           },
         ]
       : []),
@@ -107,52 +126,64 @@ export function getAdminNavItems(currentUser: AuthUser | null): AdminNavItem[] {
             label: "下書きレビュー・承認",
             icon: ClipboardCheck,
             desc: "MCP/Web下書きの確認・本公開",
+            group: "learning" as const,
           },
           {
             href: "/admin/matrix",
             label: "マトリクス分析",
             icon: Grid,
             desc: "部署・全社スキルマトリクス",
+            group: "people" as const,
           },
           {
             href: "/analytics",
             label: "統合アナリティクス",
             icon: BarChart3,
             desc: "組織・学習・ナレッジ指標",
+            group: "people" as const,
           },
           {
             href: "/supervisors",
             label: "上司・組織管理",
             icon: Users,
             desc: "1on1・組織リレーション割当",
+            group: "people" as const,
           },
           {
             href: "/admin/masters",
             label: "マスタ管理",
             icon: Database,
             desc: "部署・資格・トラック・勉強会・工程マスタ",
+            group: "system" as const,
           },
         ]
       : []),
-    ...(isAdmin(currentUser)
+    ...(canAccessSkillAdmin(currentUser)
       ? [
           {
             href: "/admin/skills",
             label: "スキル定義管理",
             icon: Sliders,
             desc: "スキル項目・閾値・職種基準",
+            group: "system" as const,
           },
+        ]
+      : []),
+    ...(isAdmin(currentUser)
+      ? [
           {
             href: "/admin/users",
             label: "社員アカウント管理",
             icon: UserCog,
             desc: "社員登録・ロール変更・退職無効化",
+            group: "system" as const,
           },
           {
             href: "/admin/audit-logs",
             label: "監査ログ",
             icon: ScrollText,
             desc: "管理操作・認証・MCP操作の監査履歴",
+            group: "system" as const,
           },
         ]
       : []),

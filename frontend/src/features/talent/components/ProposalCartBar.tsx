@@ -10,12 +10,16 @@ import {
   Loader2,
   X,
 } from "lucide-react";
+import type { ProjectItem } from "@/lib/api";
 
 interface ProposalCartBarProps {
   selectedCount: number;
   format: "xlsx" | "pdf";
   masked: boolean;
   isExporting: boolean;
+  activeProjects?: ProjectItem[];
+  targetProjectId?: string;
+  onChangeTargetProjectId?: (projectId: string) => void;
   onClear: () => void;
   onChangeFormat: (format: "xlsx" | "pdf") => void;
   onToggleMasked: () => void;
@@ -27,6 +31,9 @@ export function ProposalCartBar({
   format,
   masked,
   isExporting,
+  activeProjects = [],
+  targetProjectId = "",
+  onChangeTargetProjectId,
   onClear,
   onChangeFormat,
   onToggleMasked,
@@ -35,9 +42,9 @@ export function ProposalCartBar({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-4xl">
-      <div className="rounded-2xl bg-white/95 dark:bg-[#121824]/95 backdrop-blur-md border border-indigo-200 dark:border-indigo-800 shadow-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-3">
+    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-5xl">
+      <div className="rounded-2xl bg-white/95 dark:bg-[#121824]/95 backdrop-blur-md border border-indigo-200 dark:border-indigo-800 shadow-2xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-600 text-white font-extrabold">
             <Briefcase className="w-3.5 h-3.5" />
             <span>営業提案カート: {selectedCount}名選択中</span>
@@ -53,6 +60,24 @@ export function ProposalCartBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* 対象案件（任意） */}
+          {activeProjects.length > 0 && onChangeTargetProjectId && (
+            <select
+              value={targetProjectId}
+              onChange={(e) => onChangeTargetProjectId(e.target.value)}
+              aria-label="対象案件（任意）"
+              className="max-w-[220px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+            >
+              <option value="">対象案件（任意）</option>
+              {activeProjects.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.account_name ? `${p.account_name} / ` : ""}
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+
           {/* Excel / PDF 切替 */}
           <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-0.5">
             <button

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   CourseBrief,
@@ -31,6 +31,8 @@ interface SkillChecklistProps {
   highlightedSkillIds?: number[];
   /** 初期展開しておくスキルID一覧 */
   defaultExpandedSkillIds?: number[];
+  /** 自動展開＆スクロール対象スキルID（URLクエリ等から指定） */
+  focusSkillId?: number | null;
   /** スキルID -> 関連公開コース一覧マップ（スキル↔学習コース相互導線用） */
   skillCourseMap?: Record<string, CourseBrief[]>;
   /** オンボーディング向け：重点スキルを優先表示し、その他は折り畳みトグルにする */
@@ -53,6 +55,7 @@ export default function SkillChecklist({
   onToggleCheck,
   highlightedSkillIds = [],
   defaultExpandedSkillIds = [],
+  focusSkillId = null,
   skillCourseMap,
   compactMode = false,
   title = "スキル詳細チェックリスト",
@@ -63,9 +66,11 @@ export default function SkillChecklist({
 }: SkillChecklistProps) {
   const [expandedOverrides, setExpandedOverrides] = useState<Record<number, boolean>>({});
   const [showAllInCompact, setShowAllInCompact] = useState(false);
+  const [showHighlightedOnly, setShowHighlightedOnly] = useState(false);
   const [levelUpSkillId, setLevelUpSkillId] = useState<number | null>(null);
   const [levelUpMessage, setLevelUpMessage] = useState<string | null>(null);
   const [endorseModalSkillId, setEndorseModalSkillId] = useState<number | null>(null);
+  const skillRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
   const modalSkills = useMemo(
     () =>
@@ -80,10 +85,24 @@ export default function SkillChecklist({
   );
 
   const highlightedSet = useMemo(() => new Set(highlightedSkillIds), [highlightedSkillIds]);
-  const defaultExpandedSet = useMemo(
-    () => new Set(defaultExpandedSkillIds),
-    [defaultExpandedSkillIds]
-  );
+  const defaultExpandedSet = useMemo(() => {
+    const next = new Set(defaultExpandedSkillIds);
+    if (focusSkillId != null) {
+      next.add(focusSkillId);
+    }
+    return next;
+  }, [defaultExpandedSkillIds, focusSkillId]);
+
+  useEffect(() => {
+    if (focusSkillId == null) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const targetEl = skillRefs.current[focusSkillId];
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [focusSkillId, categories]);
 
   const isSkillExpanded = (skillId: number) =>
     expandedOverrides[skillId] ?? defaultExpandedSet.has(skillId);
@@ -143,9 +162,14 @@ export default function SkillChecklist({
     return (
       <div
         key={skill.id}
+        ref={(el) => {
+          skillRefs.current[skill.id] = el;
+        }}
         className={`border rounded-xl overflow-hidden transition-all duration-300 ${
           isGlow
             ? "border-indigo-500 ring-2 ring-indigo-500/20 shadow-md bg-indigo-50/10"
+            : focusSkillId === skill.id
+            ? "border-indigo-500 ring-2 ring-indigo-500/25 shadow-md"
             : isHighlighted
             ? "border-indigo-300/90 dark:border-indigo-700/80 shadow-xs hover:border-indigo-400 dark:hover:border-indigo-600"
             : "border-slate-200/80 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700"
@@ -386,6 +410,20 @@ export default function SkillChecklist({
 
   const remainingSkillCount = remainingCategories.reduce((sum, c) => sum + c.skills.length, 0);
 
+  const visibleCategories = useMemo(() => {
+    if (!showHighlightedOnly || highlightedSkillIds.length === 0 || compactMode) {
+      return categories;
+    }
+    return categories
+      .map((c) => ({
+        ...c,
+        skills: c.skills.filter(
+          (s) => highlightedSet.has(s.id) || (focusSkillId != null && s.id === focusSkillId)
+        ),
+      }))
+      .filter((c) => c.skills.length > 0);
+  }, [categories, showHighlightedOnly, highlightedSkillIds.length, compactMode, highlightedSet, focusSkillId]);
+
   return (
     <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-6">
       {/* レベルアップ通知バナー */}
@@ -406,12 +444,29 @@ export default function SkillChecklist({
         </div>
       )}
 
-      <div>
-        <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-          <CheckCircle2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-          <span>{title}</span>
-        </h2>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <span>{title}</span>
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
+        </div>
+        {highlightedSkillIds.length > 0 && !compactMode && (
+          <button
+            type="button"
+            onClick={() => setShowHighlightedOnly((prev) => !prev)}
+            aria-pressed={showHighlightedOnly}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors shrink-0 cursor-pointer self-start ${
+              showHighlightedOnly
+                ? "bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700"
+                : "bg-indigo-50/70 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>重点スキルのみ表示</span>
+          </button>
+        )}
       </div>
 
       {/* compactMode（オンボーディング向け）: 重点スキルを優先展開 + その他トグル */}
@@ -464,7 +519,7 @@ export default function SkillChecklist({
       ) : (
         /* 通常表示（ダッシュボード等）：カテゴリ別に全スキル表示 */
         <div className="space-y-6">
-          {categories.map((category) => (
+          {visibleCategories.map((category) => (
             <div key={category.id} className="space-y-3">
               <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-lg flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400"></span>

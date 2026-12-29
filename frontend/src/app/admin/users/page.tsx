@@ -25,7 +25,7 @@ function AdminUsersContent() {
   const vm = useAdminUsers();
 
   return (
-    <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6 pb-16">
+    <div className="space-y-6 pb-16">
       <PageHeader
         eyebrow={
           <>
@@ -62,7 +62,13 @@ function AdminUsersContent() {
         }
       />
 
-      <UserSummaryCards summary={vm.data} />
+      <UserSummaryCards
+        summary={vm.data}
+        quickFilter={vm.quickFilter}
+        onChangeQuickFilter={vm.setQuickFilter}
+        incompleteOnboardingCount={vm.incompleteOnboardingCount}
+        noDepartmentCount={vm.noDepartmentCount}
+      />
 
       <UserFilterBar
         filters={vm.filters}
@@ -82,7 +88,7 @@ function AdminUsersContent() {
         </div>
       ) : (
         <UserTable
-          users={vm.data?.users ?? []}
+          users={vm.filteredUsers}
           currentUserId={vm.currentUser?.id}
           onEdit={vm.openEditModal}
           onResetPassword={vm.openResetPasswordModal}

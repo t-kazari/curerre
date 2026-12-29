@@ -17,9 +17,9 @@ function AdminSkillsContent() {
   const vm = useAdminSkills();
 
   return (
-    <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+    <div className="space-y-6">
       {/* ヘッダー */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shadow-sm">
@@ -29,7 +29,7 @@ function AdminSkillsContent() {
               <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
                 スキル体系 &amp; 職種要件 マスタ管理 (CMS)
               </h1>
-              <p className="text-sm text-slate-500 mt-0.5">
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
                 自社の人材要件に合わせて、スキル項目・配点・レベル判定閾値および職種目標ベンチマークを直感的に設定します。
               </p>
             </div>
@@ -51,14 +51,14 @@ function AdminSkillsContent() {
       </div>
 
       {/* 2大タブ切り替え */}
-      <div className="flex border-b border-slate-200 space-x-8">
+      <div className="flex border-b border-slate-200 dark:border-slate-800 space-x-8">
         <button
           type="button"
           onClick={() => vm.setActiveTab("skills")}
           className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition ${
             vm.activeTab === "skills"
-              ? "border-indigo-600 text-indigo-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
+              ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400"
+              : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
           <Layers className="w-4 h-4" />
@@ -72,8 +72,8 @@ function AdminSkillsContent() {
           onClick={() => vm.setActiveTab("job-types")}
           className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition ${
             vm.activeTab === "job-types"
-              ? "border-indigo-600 text-indigo-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
+              ? "border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400"
+              : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
           <Briefcase className="w-4 h-4" />

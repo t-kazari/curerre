@@ -113,10 +113,11 @@ export function DepartmentsPanel({
                           編集
                         </Button>
                         <Button
-                          variant="danger"
+                          variant="ghost"
                           size="sm"
                           onClick={() => onDelete(dept)}
                           leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                           title={
                             dept.user_count > 0
                               ? `在籍中の社員が ${dept.user_count} 名います`

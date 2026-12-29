@@ -146,7 +146,7 @@ export function AnalyticsKpiGrid({ data }: AnalyticsKpiGridProps) {
           </span>
         </div>
         <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-1">
-          感謝 {org.total_gratitude_badges} / LGTM {knw.total_likes}
+          感謝 {org.total_gratitude_badges} / いいね {knw.total_likes}
         </div>
       </div>
     </div>

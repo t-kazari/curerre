@@ -12,7 +12,7 @@ import {
 } from "@/lib/api";
 import McpTokenManager from "@/components/mcp/McpTokenManager";
 import McpConnectionGuide from "@/components/mcp/McpConnectionGuide";
-import { Bot, ArrowLeft, AlertCircle } from "lucide-react";
+import { Bot, ArrowLeft, AlertCircle, Info, ShieldCheck } from "lucide-react";
 
 export default function McpSettingsPage() {
   const router = useRouter();
@@ -136,6 +136,24 @@ export default function McpSettingsPage() {
         </div>
       ) : (
         <>
+          <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/35 p-4 sm:p-5 flex items-start gap-3.5">
+            <div className="w-9 h-9 rounded-xl bg-white dark:bg-indigo-900/60 border border-indigo-200/70 dark:border-indigo-700/60 flex items-center justify-center text-indigo-600 dark:text-indigo-300 shrink-0">
+              <Info className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5 text-xs sm:text-sm text-indigo-950 dark:text-indigo-100 leading-relaxed">
+              <div className="font-bold flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>ご利用前のご案内（通常のWeb利用では設定不要です）</span>
+              </div>
+              <p className="text-xs text-indigo-900/85 dark:text-indigo-200/90">
+                このページは Antigravity や Claude Code などの AI ツールを Currere に連携する方のみが利用します。ブラウザ上での通常の学習・ナレッジ閲覧・記事投稿にはトークン発行は不要です。
+              </p>
+              <p className="text-xs text-indigo-900/85 dark:text-indigo-200/90">
+                発行した PAT トークンで実行できる操作は<strong>「検索」と「下書き作成」のみ</strong>に厳格に制限されています。一般公開（パブリッシュ）は必ず Web 画面上のレビュー・承認フローからのみ行えます。
+              </p>
+            </div>
+          </div>
+
           <McpTokenManager
             tokens={tokens}
             maxActiveTokens={maxActiveTokens}

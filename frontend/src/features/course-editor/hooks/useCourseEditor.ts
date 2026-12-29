@@ -6,6 +6,7 @@ import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
 import { canAuthorCourses } from "@/lib/auth/rbac";
 import { getErrorMessage } from "@/lib/errors";
+import { useBeforeUnloadGuard } from "@/hooks/useBeforeUnloadGuard";
 import {
   fetchCmsCourseDetail,
   updateCmsCourse,
@@ -121,6 +122,28 @@ function serializeLessonContent(lesson: LessonDetail | null): string {
   });
 }
 
+function serializeCourseSettings(settings: {
+  title: string;
+  description: string;
+  difficulty: string;
+  estimatedMinutes: number;
+  trackId: number | undefined;
+  skillId: number | undefined;
+  linkedSkillItemId: number | undefined;
+  hasBadge: boolean;
+  badgeName: string;
+  badgeTier: BadgeTier;
+  badgeIcon: string;
+  badgeDesc: string;
+}): string {
+  return JSON.stringify({
+    ...settings,
+    trackId: settings.trackId ?? null,
+    skillId: settings.skillId ?? null,
+    linkedSkillItemId: settings.linkedSkillItemId ?? null,
+  });
+}
+
 export function useCourseEditor(courseId: number, initialTab: CourseEditorTab) {
   const router = useRouter();
   const { currentUser } = useCurrentUser();
@@ -151,6 +174,7 @@ export function useCourseEditor(courseId: number, initialTab: CourseEditorTab) {
   const [badgeTier, setBadgeTier] = useState<BadgeTier>("bronze");
   const [badgeIcon, setBadgeIcon] = useState("code");
   const [badgeDesc, setBadgeDesc] = useState("");
+  const [savedSettingsSnapshot, setSavedSettingsSnapshot] = useState("");
 
   // --- タブ2: 単元 (Lessons) ---
   const [selectedLessonIndex, setSelectedLessonIndex] = useState<number>(0);
@@ -203,9 +227,52 @@ export function useCourseEditor(courseId: number, initialTab: CourseEditorTab) {
     return serializeQuizEditorState(lessonQuizDraft) !== savedLessonQuizSnapshot;
   }, [editingLesson, loadedLessonQuizForId, lessonQuizDraft, savedLessonQuizSnapshot]);
 
+  const hasUnsavedSettings = useMemo(() => {
+    if (!course || !savedSettingsSnapshot) return false;
+    return (
+      serializeCourseSettings({
+        title,
+        description,
+        difficulty,
+        estimatedMinutes,
+        trackId,
+        skillId,
+        linkedSkillItemId,
+        hasBadge,
+        badgeName,
+        badgeTier,
+        badgeIcon,
+        badgeDesc,
+      }) !== savedSettingsSnapshot
+    );
+  }, [
+    course,
+    savedSettingsSnapshot,
+    title,
+    description,
+    difficulty,
+    estimatedMinutes,
+    trackId,
+    skillId,
+    linkedSkillItemId,
+    hasBadge,
+    badgeName,
+    badgeTier,
+    badgeIcon,
+    badgeDesc,
+  ]);
+
   const hasUnsavedCourseQuiz = useMemo(() => {
     return serializeQuizEditorState(courseQuizDraft) !== savedCourseQuizSnapshot;
   }, [courseQuizDraft, savedCourseQuizSnapshot]);
+
+  const hasAnyUnsavedChanges =
+    hasUnsavedSettings ||
+    hasUnsavedLessonContent ||
+    hasUnsavedLessonQuiz ||
+    hasUnsavedCourseQuiz;
+
+  useBeforeUnloadGuard(hasAnyUnsavedChanges);
 
   const applyLessonSelection = useCallback((idx: number, lesson: LessonDetail) => {
     const nextLesson = { ...lesson };
@@ -267,27 +334,56 @@ export function useCourseEditor(courseId: number, initialTab: CourseEditorTab) {
       setCategories(catData);
       setTracks(trackData);
 
-      setTitle(courseData.title);
-      setDescription(courseData.description || "");
-      setDifficulty(courseData.difficulty_level);
-      setEstimatedMinutes(courseData.estimated_minutes);
-      setTrackId(courseData.track_id || undefined);
-      setSkillId(courseData.skill_id || undefined);
-      setLinkedSkillItemId(courseData.linked_skill_item_id || undefined);
+      const nextTitle = courseData.title;
+      const nextDescription = courseData.description || "";
+      const nextDifficulty = courseData.difficulty_level;
+      const nextEstimatedMinutes = courseData.estimated_minutes;
+      const nextTrackId = courseData.track_id || undefined;
+      const nextSkillId = courseData.skill_id || undefined;
+      const nextLinkedSkillItemId = courseData.linked_skill_item_id || undefined;
 
-      if (courseData.badge) {
-        setHasBadge(true);
-        setBadgeName(courseData.badge.name);
-        setBadgeTier(courseData.badge.badge_tier as BadgeTier);
-        setBadgeIcon(courseData.badge.icon_type);
-        setBadgeDesc(courseData.badge.description || "");
-      } else {
-        setHasBadge(false);
-        setBadgeName(`${courseData.title} Certified Associate`);
-        setBadgeTier("bronze");
-        setBadgeIcon("code");
-        setBadgeDesc("");
-      }
+      setTitle(nextTitle);
+      setDescription(nextDescription);
+      setDifficulty(nextDifficulty);
+      setEstimatedMinutes(nextEstimatedMinutes);
+      setTrackId(nextTrackId);
+      setSkillId(nextSkillId);
+      setLinkedSkillItemId(nextLinkedSkillItemId);
+
+      const nextHasBadge = Boolean(courseData.badge);
+      const nextBadgeName = courseData.badge
+        ? courseData.badge.name
+        : `${courseData.title} Certified Associate`;
+      const nextBadgeTier: BadgeTier = courseData.badge
+        ? (courseData.badge.badge_tier as BadgeTier)
+        : "bronze";
+      const nextBadgeIcon = courseData.badge ? courseData.badge.icon_type : "code";
+      const nextBadgeDesc = courseData.badge
+        ? courseData.badge.description || ""
+        : "";
+
+      setHasBadge(nextHasBadge);
+      setBadgeName(nextBadgeName);
+      setBadgeTier(nextBadgeTier);
+      setBadgeIcon(nextBadgeIcon);
+      setBadgeDesc(nextBadgeDesc);
+
+      setSavedSettingsSnapshot(
+        serializeCourseSettings({
+          title: nextTitle,
+          description: nextDescription,
+          difficulty: nextDifficulty,
+          estimatedMinutes: nextEstimatedMinutes,
+          trackId: nextTrackId,
+          skillId: nextSkillId,
+          linkedSkillItemId: nextLinkedSkillItemId,
+          hasBadge: nextHasBadge,
+          badgeName: nextBadgeName,
+          badgeTier: nextBadgeTier,
+          badgeIcon: nextBadgeIcon,
+          badgeDesc: nextBadgeDesc,
+        })
+      );
 
       if (courseData.lessons.length > 0) {
         const targetId =

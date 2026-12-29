@@ -52,6 +52,9 @@ export function useAdminUsers() {
     department: "",
     includeInactive: true,
   });
+  const [quickFilter, setQuickFilter] = useState<
+    "all" | "incomplete_onboarding" | "no_department"
+  >("all");
   const debouncedKeyword = useDebounce(filters.keyword, 250);
 
   const [data, setData] = useState<AdminUsersResponse | null>(null);
@@ -205,6 +208,41 @@ export function useAdminUsers() {
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "ja"));
   }, [departments, data?.users]);
+
+  const { incompleteOnboardingCount, noDepartmentCount } = useMemo(() => {
+    const activeUsers = (data?.users ?? []).filter((u) => u.is_active);
+    let incomplete = 0;
+    let noDept = 0;
+    for (const u of activeUsers) {
+      if (!u.onboarding_status || u.onboarding_status !== "completed") {
+        incomplete += 1;
+      }
+      if (!u.department || !u.department.trim()) {
+        noDept += 1;
+      }
+    }
+    return {
+      incompleteOnboardingCount: incomplete,
+      noDepartmentCount: noDept,
+    };
+  }, [data?.users]);
+
+  const filteredUsers = useMemo(() => {
+    const users = data?.users ?? [];
+    if (quickFilter === "incomplete_onboarding") {
+      return users.filter(
+        (u) =>
+          u.is_active &&
+          (!u.onboarding_status || u.onboarding_status !== "completed")
+      );
+    }
+    if (quickFilter === "no_department") {
+      return users.filter(
+        (u) => u.is_active && (!u.department || !u.department.trim())
+      );
+    }
+    return users;
+  }, [data?.users, quickFilter]);
 
   const openCreateModal = () => {
     setUserForm({ ...INITIAL_FORM_STATE, open: true, mode: "create" });
@@ -398,6 +436,7 @@ export function useAdminUsers() {
       department: "",
       includeInactive: true,
     });
+    setQuickFilter("all");
   };
 
   return {
@@ -405,6 +444,11 @@ export function useAdminUsers() {
     filters,
     setFilters,
     resetFilters,
+    quickFilter,
+    setQuickFilter,
+    incompleteOnboardingCount,
+    noDepartmentCount,
+    filteredUsers,
     data,
     departments: mergedDepartments,
     jobTypes,

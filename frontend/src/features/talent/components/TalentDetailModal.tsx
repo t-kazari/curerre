@@ -4,19 +4,23 @@ import React from "react";
 import Link from "next/link";
 import {
   Award,
+  Briefcase,
   Lock,
   Unlock,
   X,
   Heart,
   FileText,
   MessageSquare,
+  Target,
 } from "lucide-react";
 import type { SkillCategory, UserPublicProfile } from "@/lib/api";
+import { Modal } from "@/components/ui";
 import SkillRadarChart from "@/components/SkillRadarChart";
 
 interface TalentDetailModalProps {
   activeUser: UserPublicProfile | null;
   currentUserId?: number;
+  isManagerRole?: boolean;
   categories: SkillCategory[];
   onClose: () => void;
   onOpenGratitudeModal: () => void;
@@ -25,6 +29,7 @@ interface TalentDetailModalProps {
 export function TalentDetailModal({
   activeUser,
   currentUserId,
+  isManagerRole = false,
   categories,
   onClose,
   onOpenGratitudeModal,
@@ -32,8 +37,14 @@ export function TalentDetailModal({
   if (!activeUser) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
-      <div className="bg-white dark:bg-[#161d2d] rounded-2xl max-w-3xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 dark:border-slate-800 my-8 space-y-6">
+    <Modal
+      open={Boolean(activeUser)}
+      onClose={onClose}
+      size="2xl"
+      noBodyPadding
+      ariaLabel={activeUser ? `${activeUser.name} のプロフィール詳細` : "社員詳細"}
+    >
+      <div className="p-6 sm:p-8 space-y-6">
         {/* モーダルヘッダー */}
         <div className="flex items-start justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-4">
@@ -63,8 +74,10 @@ export function TalentDetailModal({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="モーダルを閉じる"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -110,22 +123,24 @@ export function TalentDetailModal({
             {activeUser.skills.map((sk) => (
               <div
                 key={sk.skill_id}
-                className="p-2.5 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-between text-xs"
+                className="p-2.5 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-between gap-2 text-xs"
               >
-                <div>
-                  <span className="font-bold text-slate-900 dark:text-slate-100">
-                    {sk.skill_name}
-                  </span>
-                  <span className="text-xs text-slate-500 ml-2">
-                    ({sk.category_name})
-                  </span>
+                <div className="min-w-0 flex-1 pr-2">
+                  <div className="truncate">
+                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                      {sk.skill_name}
+                    </span>
+                    <span className="text-xs text-slate-500 ml-1.5">
+                      ({sk.category_name})
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-200/50 dark:border-blue-800/50 px-2 py-0.5 rounded">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-200/50 dark:border-blue-800/50 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
                     Lv.{sk.level}
                   </span>
                   {activeUser.has_full_access && sk.total_point !== null && (
-                    <span className="font-mono text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded font-semibold">
+                    <span className="font-mono text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 py-0.5 rounded font-semibold whitespace-nowrap shrink-0">
                       {sk.total_point} pt
                     </span>
                   )}
@@ -160,8 +175,9 @@ export function TalentDetailModal({
           <div className="flex items-center gap-2">
             {currentUserId && currentUserId !== activeUser.id && (
               <button
+                type="button"
                 onClick={onOpenGratitudeModal}
-                className="px-3.5 py-2 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
+                className="px-3.5 py-2 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Heart className="w-4 h-4 fill-rose-500 text-rose-500 dark:fill-rose-400 dark:text-rose-400" />
                 <span>感謝バッジを贈る</span>
@@ -170,6 +186,26 @@ export function TalentDetailModal({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {isManagerRole && (
+              <Link
+                href="/projects?tab=projects"
+                onClick={onClose}
+                className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
+              >
+                <Briefcase className="w-3.5 h-3.5" />
+                <span>案件へアサイン</span>
+              </Link>
+            )}
+            {(isManagerRole || activeUser.can_view_career_sheet) && (
+              <Link
+                href={`/growth?userId=${activeUser.id}`}
+                onClick={onClose}
+                className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
+              >
+                <Target className="w-3.5 h-3.5" />
+                <span>1on1・目標</span>
+              </Link>
+            )}
             {activeUser.can_view_career_sheet && (
               <Link
                 href={`/career/${activeUser.id}`}
@@ -192,14 +228,15 @@ export function TalentDetailModal({
               </a>
             )}
             <button
+              type="button"
               onClick={onClose}
-              className="px-4 py-2 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg text-sm font-medium"
+              className="px-4 py-2 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg text-sm font-medium cursor-pointer"
             >
               閉じる
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

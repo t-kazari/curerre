@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { Lock, X, CheckCircle2, AlertCircle, KeyRound } from "lucide-react";
+import React, { useId, useState } from "react";
+import { Lock, CheckCircle2, AlertCircle } from "lucide-react";
+import { Modal } from "@/components/ui";
 import { changePasswordApi } from "@/lib/api";
 import { useCurrentUser } from "@/context/UserContext";
 
@@ -12,25 +13,21 @@ interface PasswordChangeModalProps {
 
 export default function PasswordChangeModal({ isOpen, onClose }: PasswordChangeModalProps) {
   if (!isOpen) return null;
-  return <PasswordChangeForm onClose={onClose} />;
+  return <PasswordChangeForm isOpen={isOpen} onClose={onClose} />;
 }
 
-function PasswordChangeForm({ onClose }: { onClose: () => void }) {
+function PasswordChangeForm({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const { currentUser } = useCurrentUser();
+  const idPrefix = useId();
+  const currentPasswordId = `${idPrefix}-current-password`;
+  const newPasswordId = `${idPrefix}-new-password`;
+  const confirmPasswordId = `${idPrefix}-confirm-password`;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
 
   const resetAndClose = () => {
     onClose();
@@ -74,36 +71,14 @@ function PasswordChangeForm({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
-      onClick={resetAndClose}
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      size="md"
+      title="パスワード変更"
+      subtitle="8文字以上の新しいパスワードを設定してください"
     >
-      <div
-        className="bg-white dark:bg-[#121824] rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 dark:border-slate-800 space-y-5"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center">
-              <KeyRound className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">パスワード変更</h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                8文字以上の新しいパスワードを設定してください
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={resetAndClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            aria-label="閉じる"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
+      <div className="space-y-5">
         {error && (
           <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -123,7 +98,10 @@ function PasswordChangeForm({ onClose }: { onClose: () => void }) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label
+              htmlFor={currentPasswordId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+            >
               現在のパスワード <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -131,6 +109,7 @@ function PasswordChangeForm({ onClose }: { onClose: () => void }) {
                 <Lock className="w-3.5 h-3.5" />
               </div>
               <input
+                id={currentPasswordId}
                 type="password"
                 required
                 value={currentPassword}
@@ -142,7 +121,10 @@ function PasswordChangeForm({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label
+              htmlFor={newPasswordId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+            >
               新しいパスワード（8文字以上） <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -150,6 +132,7 @@ function PasswordChangeForm({ onClose }: { onClose: () => void }) {
                 <Lock className="w-3.5 h-3.5" />
               </div>
               <input
+                id={newPasswordId}
                 type="password"
                 required
                 minLength={8}
@@ -162,7 +145,10 @@ function PasswordChangeForm({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label
+              htmlFor={confirmPasswordId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+            >
               新しいパスワード（確認用） <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -170,6 +156,7 @@ function PasswordChangeForm({ onClose }: { onClose: () => void }) {
                 <Lock className="w-3.5 h-3.5" />
               </div>
               <input
+                id={confirmPasswordId}
                 type="password"
                 required
                 minLength={8}
@@ -199,6 +186,6 @@ function PasswordChangeForm({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -12,6 +12,8 @@ import {
   fetchCertifications,
   sendMentorGratitude,
   downloadProposalBundleZipApi,
+  fetchProjectDashboardApi,
+  type ProjectItem,
   UserPublicProfile,
   SkillCategory,
   Certification,
@@ -65,6 +67,8 @@ export function useTalentSearch() {
   const [bundleFormat, setBundleFormat] = useState<"xlsx" | "pdf">("xlsx");
   const [bundleMasked, setBundleMasked] = useState<boolean>(true);
   const [isExportingBundle, setIsExportingBundle] = useState<boolean>(false);
+  const [activeProjects, setActiveProjects] = useState<ProjectItem[]>([]);
+  const [targetProjectId, setTargetProjectId] = useState<string>("");
 
   // ピアボーナス（感謝バッジ）モーダル
   const [isGratitudeModalOpen, setIsGratitudeModalOpen] = useState(false);
@@ -155,6 +159,29 @@ export function useTalentSearch() {
     };
   }, [handleSearch]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!isManagerRole || !currentUser) {
+      return;
+    }
+    const loadActiveProjects = async () => {
+      try {
+        const res = await fetchProjectDashboardApi({ status: "active" }, currentUser.id);
+        if (!cancelled) {
+          setActiveProjects(Array.isArray(res.projects) ? res.projects : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setActiveProjects([]);
+        }
+      }
+    };
+    void loadActiveProjects();
+    return () => {
+      cancelled = true;
+    };
+  }, [isManagerRole, currentUser]);
+
   const handleSendGratitude = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser || !activeUser || !gratitudeMessage.trim()) return;
@@ -203,15 +230,22 @@ export function useTalentSearch() {
     if (selectedUserIds.length === 0) return;
     setIsExportingBundle(true);
     try {
+      const selectedProject = targetProjectId
+        ? activeProjects.find((p) => String(p.id) === targetProjectId)
+        : undefined;
       await downloadProposalBundleZipApi({
         user_ids: selectedUserIds,
         format: bundleFormat,
         masked: bundleMasked,
+        project_id: selectedProject ? selectedProject.id : null,
       });
+      const projectSuffix = selectedProject
+        ? `（対象案件: ${selectedProject.name}）`
+        : "";
       showToast(
         `${selectedUserIds.length}名分の営業提案バンドルZIP（${bundleFormat.toUpperCase()} / ${
           bundleMasked ? "イニシャルマスクON" : "実名表記"
-        }）をダウンロードしました`,
+        }）をダウンロードしました${projectSuffix}`,
         "success"
       );
     } catch (e: unknown) {
@@ -222,7 +256,14 @@ export function useTalentSearch() {
     } finally {
       setIsExportingBundle(false);
     }
-  }, [selectedUserIds, bundleFormat, bundleMasked, showToast]);
+  }, [
+    selectedUserIds,
+    bundleFormat,
+    bundleMasked,
+    targetProjectId,
+    activeProjects,
+    showToast,
+  ]);
 
   const allSkills = useMemo(
     () => categories.flatMap((c) => c.skills),
@@ -272,5 +313,8 @@ export function useTalentSearch() {
     setBundleMasked,
     isExportingBundle,
     handleExportProposalBundle,
+    activeProjects,
+    targetProjectId,
+    setTargetProjectId,
   };
 }

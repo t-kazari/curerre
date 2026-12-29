@@ -49,21 +49,21 @@ export function TalentFilterBar({
 }: TalentFilterBarProps) {
   return (
     <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-5 space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
         {/* キーワード（デバウンス検索） */}
-        <div className="md:col-span-2 relative">
+        <div className="sm:col-span-2 lg:col-span-5 relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
           <input
             type="text"
             value={keyword}
             onChange={(e) => onChangeKeyword(e.target.value)}
-            placeholder="社員名、ヨミガナ、部署、キャリア志向で検索 (自動検索)..."
+            placeholder="氏名・ヨミガナ・部署・キャリア志向で検索..."
             className="w-full pl-9 pr-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white dark:bg-slate-900"
           />
         </div>
 
         {/* 部署 */}
-        <div>
+        <div className="lg:col-span-3">
           <select
             value={selectedDepartment}
             onChange={(e) => onChangeDepartment(e.target.value)}
@@ -79,7 +79,7 @@ export function TalentFilterBar({
         </div>
 
         {/* 資格フィルター */}
-        <div>
+        <div className="lg:col-span-4">
           <select
             value={selectedCertId}
             onChange={(e) =>

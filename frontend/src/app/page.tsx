@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { ConfirmDialog, LoadingState, Tabs, type TabItem } from "@/components/ui";
 import { getErrorMessage } from "@/lib/errors";
 import {
   fetchUserProfile,
@@ -99,6 +99,12 @@ function MyDashboardContent() {
 
   const tabFromUrl = searchParams.get("tab");
   const activeTab: DashboardTabKey = isValidTab(tabFromUrl) ? tabFromUrl : "overview";
+  const focusSkillParam = searchParams.get("focusSkill");
+  const focusSkillId = useMemo(() => {
+    if (!focusSkillParam) return null;
+    const parsed = Number(focusSkillParam);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  }, [focusSkillParam]);
   const showOnboardedToast = searchParams.get("onboarded") === "1" && !onboardedDismissed;
 
   // オンボーディング完了直後のウェルカムトースト自動非表示
@@ -120,6 +126,7 @@ function MyDashboardContent() {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", tab);
     params.delete("onboarded");
+    params.delete("focusSkill");
     router.replace(`/?${params.toString()}`, { scroll: false });
   };
 
@@ -313,29 +320,40 @@ function MyDashboardContent() {
     ).length;
   }, [profile]);
 
+  const dashboardTabItems = useMemo<TabItem<DashboardTabKey>[]>(
+    () =>
+      DASHBOARD_TABS.map((tab) => {
+        const Icon = tab.icon;
+        return {
+          id: tab.key,
+          label: tab.label,
+          icon: <Icon className="w-4 h-4" />,
+        };
+      }),
+    []
+  );
+
   // 認証確認中、または未認証時のリダイレクト中
   if (isAuthLoading || (!isAuthenticated && !currentUser)) {
     return (
-      <div className="flex flex-col items-center justify-center py-32 space-y-4">
-        <div className="w-10 h-10 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
-        <p className="text-slate-500 dark:text-slate-400 font-medium text-xs">
-          {!isAuthLoading && !isAuthenticated
+      <LoadingState
+        fullHeight
+        message={
+          !isAuthLoading && !isAuthenticated
             ? "ログイン画面へ移動しています..."
-            : "セッションを確認しています..."}
-        </p>
-      </div>
+            : "セッションを確認しています..."
+        }
+      />
     );
   }
 
   // 認証完了後、ダッシュボードデータの取得中
   if (isDataLoading || !profile) {
     return (
-      <div className="flex flex-col items-center justify-center py-32 space-y-4">
-        <div className="w-10 h-10 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
-        <p className="text-slate-500 dark:text-slate-400 font-medium text-xs">
-          ダッシュボードデータを読み込んでいます...
-        </p>
-      </div>
+      <LoadingState
+        fullHeight
+        message="ダッシュボードデータを読み込んでいます..."
+      />
     );
   }
 
@@ -387,6 +405,7 @@ function MyDashboardContent() {
       {/* 2. オンボーディング未完了バナー（完了済みには非表示） */}
       {shouldShowBanner && (
         <OnboardingBanner
+          userId={profile.id}
           hasTargetJobType={
             nextActions?.onboarding?.has_target_job_type ?? Boolean(profile.target_job_type_id)
           }
@@ -407,8 +426,8 @@ function MyDashboardContent() {
             <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
               <Layers className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
             </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider leading-tight break-keep text-slate-500 dark:text-slate-400">
                 保有・習得スキル
               </p>
               <div className="flex items-baseline gap-1 mt-0.5">
@@ -425,21 +444,25 @@ function MyDashboardContent() {
           <button
             type="button"
             onClick={() => handleSelectTab("overview")}
+            title="目標職種の必要スキルに対する現在の平均達成率"
             className="bg-white dark:bg-[#121824] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 shadow-xs flex items-center gap-3.5 text-left transition-all cursor-pointer"
           >
             <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 flex items-center justify-center shrink-0">
               <Target className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider leading-tight break-keep text-slate-500 dark:text-slate-400">
                 目標職種適合率
               </p>
-              <div className="flex items-baseline gap-1 mt-0.5">
-                <span className="text-xl font-bold font-mono text-slate-900 dark:text-slate-100">
+              <div className="flex items-baseline gap-1 mt-0.5 min-w-0">
+                <span className="text-xl font-bold font-mono text-slate-900 dark:text-slate-100 shrink-0">
                   {metrics.matchRate !== null ? `${metrics.matchRate}%` : "未設定"}
                 </span>
                 {metrics.jobTitle && (
-                  <span className="text-[10px] text-slate-400 truncate max-w-[80px]">
+                  <span
+                    className="text-[10px] text-slate-400 truncate max-w-[140px]"
+                    title={metrics.jobTitle}
+                  >
                     ({metrics.jobTitle})
                   </span>
                 )}
@@ -455,8 +478,8 @@ function MyDashboardContent() {
             <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex items-center justify-center shrink-0">
               <Award className="w-5 h-5 text-amber-600 dark:text-amber-400" />
             </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider leading-tight break-keep text-slate-500 dark:text-slate-400">
                 社内認定バッジ
               </p>
               <div className="flex items-baseline gap-1 mt-0.5">
@@ -476,9 +499,9 @@ function MyDashboardContent() {
             <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                ピア・レコグニション
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider leading-tight break-keep text-slate-500 dark:text-slate-400">
+                感謝バッジ
               </p>
               <div className="flex items-baseline gap-1 mt-0.5">
                 <span className="text-xl font-bold font-mono text-slate-900 dark:text-slate-100">
@@ -501,29 +524,12 @@ function MyDashboardContent() {
       )}
 
       {/* 5. ダッシュボード タブナビゲーション */}
-      <div className="border-b border-slate-200/80 dark:border-slate-800">
-        <div className="flex items-center gap-1 overflow-x-auto">
-          {DASHBOARD_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => handleSelectTab(tab.key)}
-                className={`px-4 py-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? "border-indigo-600 dark:border-indigo-400 text-indigo-700 dark:text-indigo-300"
-                    : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700"
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <Tabs
+        variant="underline"
+        items={dashboardTabItems}
+        value={activeTab}
+        onChange={handleSelectTab}
+      />
       </div>
 
       {/* =================================================
@@ -636,23 +642,37 @@ function MyDashboardContent() {
                       </div>
 
                       {gap.related_courses && gap.related_courses.length > 0 ? (
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-800">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-800">
                           <Link
                             href={`/courses/${gap.related_courses[0].id}`}
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline truncate"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline min-w-0 max-w-full"
                           >
                             <BookOpen className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{gap.related_courses[0].title}</span>
                           </Link>
-                          <Link
-                            href={`/courses?skill_id=${gap.skill_id}`}
-                            className="text-[11px] font-bold text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 shrink-0"
-                          >
-                            コース一覧 →
-                          </Link>
+                          <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+                            <Link
+                              href={`/?tab=skills&focusSkill=${gap.skill_id}`}
+                              className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 whitespace-nowrap"
+                            >
+                              棚卸しで開く →
+                            </Link>
+                            <Link
+                              href={`/courses?skill_id=${gap.skill_id}`}
+                              className="text-[11px] font-bold text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 whitespace-nowrap"
+                            >
+                              コース一覧 →
+                            </Link>
+                          </div>
                         </div>
                       ) : (
-                        <div className="pt-1 border-t border-slate-200/60 dark:border-slate-800 flex justify-end">
+                        <div className="pt-1 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-2">
+                          <Link
+                            href={`/?tab=skills&focusSkill=${gap.skill_id}`}
+                            className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+                          >
+                            棚卸しで開く →
+                          </Link>
                           <Link
                             href={`/courses?skill_id=${gap.skill_id}`}
                             className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -720,6 +740,7 @@ function MyDashboardContent() {
               userSkills={profile.skills}
               onToggleCheck={handleToggleCheck}
               highlightedSkillIds={highlightedSkillIds}
+              focusSkillId={focusSkillId}
               skillCourseMap={nextActions?.skill_course_map}
               allowEndorseRequest
               onEndorseRequested={refreshProfile}
@@ -784,12 +805,7 @@ export default function MyDashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex flex-col items-center justify-center py-32 space-y-4">
-          <div className="w-10 h-10 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-slate-500 dark:text-slate-400 font-medium text-xs">
-            ダッシュボードを準備しています...
-          </p>
-        </div>
+        <LoadingState fullHeight message="ダッシュボードを準備しています..." />
       }
     >
       <MyDashboardContent />

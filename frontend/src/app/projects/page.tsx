@@ -8,12 +8,17 @@ import {
   Building2,
   FileText,
   Plus,
-  ShieldAlert,
 } from "lucide-react";
 import AccountFormModal from "@/components/projects/AccountFormModal";
 import ProjectFormModal from "@/components/projects/ProjectFormModal";
 import AssignmentFormModal from "@/components/projects/AssignmentFormModal";
-import { ConfirmDialog, LoadingState } from "@/components/ui";
+import {
+  ConfirmDialog,
+  ErrorState,
+  LoadingState,
+  Tabs,
+  type TabItem,
+} from "@/components/ui";
 import { AccountTreeTab } from "@/features/projects/components/AccountTreeTab";
 import { CandidateMatchModal } from "@/features/projects/components/CandidateMatchModal";
 import { CrossProjectTab } from "@/features/projects/components/CrossProjectTab";
@@ -21,6 +26,7 @@ import { MyProjectsView } from "@/features/projects/components/MyProjectsView";
 import { ProjectsKpiGrid } from "@/features/projects/components/ProjectsKpiGrid";
 import { ReleaseAlertTab } from "@/features/projects/components/ReleaseAlertTab";
 import { WorkloadTab } from "@/features/projects/components/WorkloadTab";
+import type { ManagerTabKey } from "@/features/projects/constants";
 import { useProjectsPage } from "@/features/projects/hooks/useProjectsPage";
 
 export default function ProjectsPage() {
@@ -30,8 +36,34 @@ export default function ProjectsPage() {
     return <LoadingState message="認証状態を確認しています..." fullHeight />;
   }
 
+  const projectTabs: TabItem<ManagerTabKey>[] = [
+    {
+      id: "accounts",
+      label: "アカウント一覧（配下案件ツリー）",
+      count: vm.dashboard ? (vm.dashboard.accounts?.length ?? 0) : undefined,
+    },
+    {
+      id: "projects",
+      label: "案件一覧（横断）",
+      count: vm.dashboard ? vm.dashboard.projects.length : undefined,
+    },
+    {
+      id: "members",
+      label: "メンバー稼働状況",
+      count: vm.dashboard ? vm.dashboard.member_utilizations.length : undefined,
+    },
+    {
+      id: "releasing",
+      label: "リリース予定アラート",
+      count:
+        vm.dashboard && vm.dashboard.releasing_soon.length > 0
+          ? vm.dashboard.releasing_soon.length
+          : undefined,
+    },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-16">
+    <div className="space-y-6 pb-16">
       {/* ヘッダー */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -88,77 +120,53 @@ export default function ProjectsPage() {
       </div>
 
       {vm.error && (
-        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>{vm.error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void vm.loadData()}
-            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer"
-          >
-            再読込
-          </button>
-        </div>
+        <ErrorState
+          title="案件データの読み込みに失敗しました"
+          description={vm.error}
+          onRetry={() => void vm.loadData()}
+        />
       )}
 
       {vm.isManagerRole ? (
         <>
-          {vm.dashboard && <ProjectsKpiGrid kpis={vm.dashboard.kpis} />}
+          {vm.dashboard && (
+            <ProjectsKpiGrid
+              kpis={vm.dashboard.kpis}
+              onSelectKpi={(target) => {
+                switch (target) {
+                  case "accounts":
+                    vm.jumpFromKpi("accounts");
+                    break;
+                  case "active_projects":
+                    vm.jumpFromKpi("projects", { status: "active" });
+                    break;
+                  case "high_importance":
+                    vm.jumpFromKpi("projects", { importance: "S" });
+                    break;
+                  case "bench":
+                    vm.jumpFromKpi("members", { avail: "bench" });
+                    break;
+                  case "releasing":
+                    vm.jumpFromKpi("releasing");
+                    break;
+                  case "overloaded":
+                    vm.jumpFromKpi("members", { avail: "overloaded" });
+                    break;
+                  case "revenue":
+                    vm.jumpFromKpi("projects");
+                    break;
+                }
+              }}
+            />
+          )}
 
           {/* 4タブ切り替え */}
-          <div className="border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => vm.setActiveTab("accounts")}
-              className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                vm.activeTab === "accounts"
-                  ? "border-indigo-600 text-indigo-700 dark:text-indigo-400"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400"
-              }`}
-            >
-              アカウント一覧（配下案件ツリー）（{vm.dashboard?.accounts?.length ?? 0}社）
-            </button>
-            <button
-              type="button"
-              onClick={() => vm.setActiveTab("projects")}
-              className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                vm.activeTab === "projects"
-                  ? "border-indigo-600 text-indigo-700 dark:text-indigo-400"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400"
-              }`}
-            >
-              案件一覧（横断）（{vm.dashboard?.projects.length ?? 0}件）
-            </button>
-            <button
-              type="button"
-              onClick={() => vm.setActiveTab("members")}
-              className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                vm.activeTab === "members"
-                  ? "border-indigo-600 text-indigo-700 dark:text-indigo-400"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400"
-              }`}
-            >
-              メンバー稼働状況（{vm.dashboard?.member_utilizations.length ?? 0}名）
-            </button>
-            <button
-              type="button"
-              onClick={() => vm.setActiveTab("releasing")}
-              className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-                vm.activeTab === "releasing"
-                  ? "border-indigo-600 text-indigo-700 dark:text-indigo-400"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400"
-              }`}
-            >
-              <span>リリース予定アラート</span>
-              {(vm.dashboard?.releasing_soon.length ?? 0) > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                  {vm.dashboard?.releasing_soon.length}
-                </span>
-              )}
-            </button>
-          </div>
+          <Tabs
+            variant="underline"
+            items={projectTabs}
+            value={vm.activeTab}
+            onChange={vm.setActiveTab}
+          />
 
           {vm.activeTab === "accounts" && (
             <AccountTreeTab
@@ -172,6 +180,8 @@ export default function ProjectsPage() {
               expandedProjects={vm.expandedProjects}
               onToggleAccountExpanded={vm.toggleAccountExpanded}
               onToggleProjectExpanded={vm.toggleProjectExpanded}
+              onExpandAllAccounts={vm.expandAllAccounts}
+              onCollapseAllAccounts={vm.collapseAllAccounts}
               onNewAccount={vm.openNewAccountModal}
               onEditAccount={vm.openEditAccountModal}
               onDeleteAccount={(acc) => void vm.handleDeleteAccount(acc)}
@@ -205,6 +215,7 @@ export default function ProjectsPage() {
               onChangeFilterContractType={vm.setFilterContractType}
               filterSkillId={vm.filterSkillId}
               onChangeFilterSkillId={vm.setFilterSkillId}
+              onClearFilters={vm.clearProjectFilters}
               expandedProjects={vm.expandedProjects}
               onToggleProjectExpanded={vm.toggleProjectExpanded}
               onOpenMatching={vm.openMatchingModal}

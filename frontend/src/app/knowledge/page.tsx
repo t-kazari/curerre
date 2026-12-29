@@ -10,9 +10,11 @@ import {
   Bookmark,
   ClipboardCheck,
 } from "lucide-react";
+import { Tabs, type TabItem } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   useKnowledgePage,
+  type KnowledgeTabKey,
   ArticlesTab,
   SnippetsTab,
   BookmarksTab,
@@ -22,120 +24,121 @@ import {
 export default function KnowledgePage() {
   const kp = useKnowledgePage();
 
-  return (
-    <div className="min-h-screen bg-slate-50/60 dark:bg-[#0b0f17] pb-20 transition-colors">
-      {/* ヒーローヘッダー */}
-      <div className="bg-white dark:bg-[#0e131f] border-b border-slate-200/80 dark:border-slate-800 py-10 px-4 sm:px-6 lg:px-8 transition-colors">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  ナレッジプラットフォーム
-                </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Phase 4</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-                社内ナレッジ ＆ テンプレートハブ
-              </h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl">
-                技術メモ、営業提案・商談事例、業務マニュアル、定型テンプレートやコードスニペットまで全社の知見を共有し、業務効率と学びを加速させます。
-              </p>
-            </div>
+  const knowledgeTabs: TabItem<KnowledgeTabKey>[] = [
+    {
+      id: "articles",
+      label: "記事 (Articles)",
+      icon: <FileText className="w-4 h-4" />,
+      count:
+        kp.loadingArticles && kp.totalArticlesCount === 0 && kp.articles.length === 0
+          ? undefined
+          : kp.totalArticlesCount || kp.articles.length,
+    },
+    {
+      id: "snippets",
+      label: "スニペット・定型テンプレート",
+      icon: <Code className="w-4 h-4" />,
+      count:
+        kp.loadingSnippets && kp.totalSnippetsCount === 0 && kp.snippets.length === 0
+          ? undefined
+          : kp.totalSnippetsCount || kp.snippets.length,
+    },
+    {
+      id: "bookmarks",
+      label: "保存したナレッジ",
+      icon: (
+        <Bookmark
+          className={`w-4 h-4 ${
+            kp.activeTab === "bookmarks" ? "fill-amber-500 text-amber-500" : ""
+          }`}
+        />
+      ),
+      count:
+        kp.loadingBookmarks && kp.totalBookmarksCount === 0
+          ? undefined
+          : kp.totalBookmarksCount,
+    },
+  ];
 
-            <div className="flex items-center gap-2.5 flex-wrap">
-              {kp.canReviewDrafts && (
-                <Link
-                  href="/admin/reviews"
-                  className="bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/90 dark:border-amber-700 font-bold py-2.5 px-4 rounded-xl transition flex items-center gap-2 text-xs sm:text-sm"
-                >
-                  <ClipboardCheck className="w-4 h-4" />
-                  <span>下書きレビュー・承認</span>
-                </Link>
-              )}
-              {kp.activeTab === "articles" ? (
+  return (
+    <div className="space-y-6 pb-12 transition-colors">
+      {/* ヒーローヘッダー */}
+      <div className="bg-white dark:bg-[#0e131f] border border-slate-200/80 dark:border-slate-800 py-5 px-5 rounded-2xl shadow-2xs transition-colors">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5" />
+                ナレッジプラットフォーム
+              </span>
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
+              社内ナレッジ ＆ テンプレートハブ
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl">
+              技術メモ、営業提案・商談事例、業務マニュアル、定型テンプレートやコードスニペットまで全社の知見を共有し、業務効率と学びを加速させます。
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {kp.canReviewDrafts && (
+              <Link
+                href="/admin/reviews"
+                className="bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/90 dark:border-amber-700 font-bold py-2 px-3.5 rounded-xl transition flex items-center gap-1.5 text-xs sm:text-sm"
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                <span>下書きレビュー・承認</span>
+              </Link>
+            )}
+            {kp.activeTab === "articles" ? (
+              <Link
+                href="/knowledge/articles/new"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-xl shadow-md hover:shadow-lg transition flex items-center gap-1.5 text-xs sm:text-sm cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>新規記事を作成</span>
+              </Link>
+            ) : kp.activeTab === "bookmarks" ? (
+              <>
                 <Link
                   href="/knowledge/articles/new"
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-md hover:shadow-lg transition flex items-center gap-2 text-sm cursor-pointer"
+                  className="bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold py-2 px-3.5 rounded-xl transition flex items-center gap-1.5 text-xs sm:text-sm cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>新規記事を作成</span>
                 </Link>
-              ) : (
                 <button
                   type="button"
                   onClick={() => kp.setIsSnippetModalOpen(true)}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-xs hover:shadow-md transition flex items-center gap-2 text-sm cursor-pointer"
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-xl shadow-xs hover:shadow-md transition flex items-center gap-1.5 text-xs sm:text-sm cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>スニペット・テンプレートを追加</span>
+                  <span>テンプレートを追加</span>
                 </button>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 mt-8 border-b border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => kp.setActiveTab("articles")}
-              className={`pb-3.5 px-4 text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer ${
-                kp.activeTab === "articles"
-                  ? "border-indigo-600 text-indigo-600"
-                  : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-              }`}
-            >
-              <FileText className="w-4 h-4" />
-              <span>記事 (Articles)</span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
-                {kp.totalArticlesCount || kp.articles.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => kp.setActiveTab("snippets")}
-              className={`pb-3.5 px-4 text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer ${
-                kp.activeTab === "snippets"
-                  ? "border-indigo-600 text-indigo-600"
-                  : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-              }`}
-            >
-              <Code className="w-4 h-4" />
-              <span>スニペット・定型テンプレート</span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
-                {kp.totalSnippetsCount || kp.snippets.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => kp.setActiveTab("bookmarks")}
-              className={`pb-3.5 px-4 text-sm font-bold flex items-center gap-2 border-b-2 transition cursor-pointer ${
-                kp.activeTab === "bookmarks"
-                  ? "border-amber-500 text-amber-600"
-                  : "border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-              }`}
-            >
-              <Bookmark
-                className={`w-4 h-4 ${kp.activeTab === "bookmarks" ? "fill-amber-500" : ""}`}
-              />
-              <span>保存したナレッジ</span>
-              <span
-                className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
-                  kp.activeTab === "bookmarks"
-                    ? "bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-                }`}
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => kp.setIsSnippetModalOpen(true)}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-xl shadow-xs hover:shadow-md transition flex items-center gap-1.5 text-xs sm:text-sm cursor-pointer"
               >
-                {kp.totalBookmarksCount}
-              </span>
-            </button>
+                <Plus className="w-4 h-4" />
+                <span>スニペット・テンプレートを追加</span>
+              </button>
+            )}
           </div>
         </div>
+
+        <Tabs
+          variant="underline"
+          items={knowledgeTabs}
+          value={kp.activeTab}
+          onChange={kp.setActiveTab}
+          className="mt-5"
+        />
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
+      <div>
         {kp.activeTab === "articles" && (
           <ArticlesTab
             articles={kp.articles}
@@ -151,6 +154,8 @@ export default function KnowledgePage() {
             articleSkillFilter={kp.articleSkillFilter}
             onChangeSkillFilter={kp.setArticleSkillFilter}
             loadingArticles={kp.loadingArticles}
+            error={kp.articlesError}
+            onRetry={kp.loadArticles}
             rankingArticles={kp.rankingArticles}
             loadingRanking={kp.loadingRanking}
             onToggleBookmark={kp.handleToggleBookmark}
@@ -166,6 +171,8 @@ export default function KnowledgePage() {
             onChangeQuery={kp.setSnippetQuery}
             onSearchSubmit={kp.loadSnippets}
             loadingSnippets={kp.loadingSnippets}
+            error={kp.snippetsError}
+            onRetry={kp.loadSnippets}
             copiedSnippetId={kp.copiedSnippetId}
             canManageSnippet={kp.canManageSnippet}
             onOpenSnippetModal={() => kp.setIsSnippetModalOpen(true)}
@@ -182,6 +189,8 @@ export default function KnowledgePage() {
             onChangeFilter={kp.setBookmarkFilter}
             totalBookmarksCount={kp.totalBookmarksCount}
             loadingBookmarks={kp.loadingBookmarks}
+            error={kp.bookmarksError}
+            onRetry={kp.loadBookmarks}
             onToggleBookmark={kp.handleToggleBookmark}
             onNavigateTab={kp.setActiveTab}
           />

@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useId } from "react";
 import { useCurrentUser } from "@/context/UserContext";
 import { RoleGuard } from "@/components/shared/RoleGuard";
+import { LoadingState } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   ROLE_GROUPS,
@@ -17,12 +18,63 @@ import {
   unassignSupervisor,
   UserPublicProfile,
 } from "@/lib/api";
-import { Users, UserPlus, Trash2, CheckCircle2 } from "lucide-react";
+import { Users, UserPlus, Trash2, CheckCircle2, Search, X } from "lucide-react";
 
 export default function SupervisorManagementPage() {
   const { currentUser, allUsers } = useCurrentUser();
+  const subordinateSelectId = useId();
+  const supervisorSelectId = useId();
+  const unassignedCheckboxId = useId();
   const [profiles, setProfiles] = useState<UserPublicProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  // フィルター状態
+  const [searchQuery, setSearchQuery] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [onlyUnassigned, setOnlyUnassigned] = useState(false);
+
+  // URLパラメータ (?unassigned=1) からの初期値反映（SSRセーフ）
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("unassigned") === "1") {
+      void Promise.resolve().then(() => setOnlyUnassigned(true));
+    }
+  }, []);
+
+  const departments = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of profiles) {
+      if (p.department && p.department.trim()) {
+        set.add(p.department.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "ja"));
+  }, [profiles]);
+
+  const filteredProfiles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return profiles.filter((p) => {
+      if (onlyUnassigned && p.supervisors.length > 0) return false;
+      if (departmentFilter && (p.department || "") !== departmentFilter) return false;
+      if (q) {
+        const matchName = p.name.toLowerCase().includes(q);
+        const matchEmail = p.email.toLowerCase().includes(q);
+        if (!matchName && !matchEmail) return false;
+      }
+      return true;
+    });
+  }, [profiles, searchQuery, departmentFilter, onlyUnassigned]);
+
+  const hasActiveFilter = Boolean(
+    searchQuery.trim() || departmentFilter || onlyUnassigned
+  );
+
+  const clearFilters = () => {
+    setSearchQuery("");
+    setDepartmentFilter("");
+    setOnlyUnassigned(false);
+  };
 
   // 新規割り当てフォーム状態
   const [selectedSubordinateId, setSelectedSubordinateId] = useState<number | "">("");
@@ -152,8 +204,14 @@ export default function SupervisorManagementPage() {
         </h2>
         <form onSubmit={handleAssign} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">部下となる社員</label>
+            <label
+              htmlFor={subordinateSelectId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
+              部下となる社員
+            </label>
             <select
+              id={subordinateSelectId}
               required
               value={selectedSubordinateId}
               onChange={(e) => setSelectedSubordinateId(e.target.value ? Number(e.target.value) : "")}
@@ -169,8 +227,14 @@ export default function SupervisorManagementPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">上司・メンターとなる社員</label>
+            <label
+              htmlFor={supervisorSelectId}
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
+              上司・メンターとなる社員
+            </label>
             <select
+              id={supervisorSelectId}
               required
               value={selectedSupervisorId}
               onChange={(e) => setSelectedSupervisorId(e.target.value ? Number(e.target.value) : "")}
@@ -198,14 +262,92 @@ export default function SupervisorManagementPage() {
       </div>
 
       {/* 現在の組織リレーション一覧 */}
-      <div className="bg-white dark:bg-[#121824] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-6">
-        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-4">全社員の上司・部下設定状況</h2>
+      <div className="bg-white dark:bg-[#121824] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            全社員の上司・部下設定状況
+          </h2>
+          {!isLoading && (
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+              {filteredProfiles.length} / {profiles.length} 名を表示
+            </span>
+          )}
+        </div>
+
+        {/* 検索・フィルタバー */}
+        <div className="flex flex-col md:flex-row md:items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="氏名・メールアドレスで検索..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+            />
+          </div>
+
+          <select
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+            aria-label="部署フィルタ"
+            className="px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+          >
+            <option value="">すべての部署</option>
+            {departments.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
+          </select>
+
+          <label
+            htmlFor={unassignedCheckboxId}
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer select-none whitespace-nowrap"
+          >
+            <input
+              id={unassignedCheckboxId}
+              type="checkbox"
+              checked={onlyUnassigned}
+              onChange={(e) => setOnlyUnassigned(e.target.checked)}
+              className="rounded text-indigo-600 focus:ring-indigo-500 h-4 w-4"
+            />
+            <span>上司未割当のみ</span>
+          </label>
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>クリア</span>
+            </button>
+          )}
+        </div>
 
         {isLoading ? (
-          <div className="text-center py-12 text-slate-400">読み込み中...</div>
+          <LoadingState message="組織リレーションを読み込み中..." />
+        ) : filteredProfiles.length === 0 ? (
+          <div className="text-center py-12 space-y-3 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+              条件に一致する社員が見つかりませんでした
+            </p>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>フィルタをクリア</span>
+              </button>
+            )}
+          </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {profiles.map((p) => (
+            {filteredProfiles.map((p) => (
               <div key={p.id} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="w-64">
                   <div className="flex items-center gap-2">

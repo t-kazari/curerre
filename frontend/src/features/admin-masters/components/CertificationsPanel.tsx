@@ -105,10 +105,11 @@ export function CertificationsPanel({
                           編集
                         </Button>
                         <Button
-                          variant="danger"
+                          variant="ghost"
                           size="sm"
                           onClick={() => onDelete(cert)}
                           leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                           title={
                             cert.holder_count > 0
                               ? `保有者が ${cert.holder_count} 名います`

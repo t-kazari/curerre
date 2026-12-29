@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
+import { useUrlQueryState } from "@/hooks/useUrlQueryState";
 import { isAdmin } from "@/lib/auth/rbac";
 import { getErrorMessage } from "@/lib/errors";
 import {
@@ -58,11 +59,19 @@ const INITIAL_GROUP_FORM: StudyGroupCreateInput = {
   chat_channel_url: "",
 };
 
+function isValidEventsTab(value: string): value is "events" | "groups" {
+  return value === "events" || value === "groups";
+}
+
 export function useEventsPage() {
   const { currentUser } = useCurrentUser();
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<"events" | "groups">("events");
+  const [activeTab, setActiveTab] = useUrlQueryState<"events" | "groups">(
+    "tab",
+    "events",
+    isValidEventsTab
+  );
   const [events, setEvents] = useState<StudyEvent[]>([]);
   const [groups, setGroups] = useState<StudyGroupSummary[]>([]);
   const [categories, setCategories] = useState<SkillCategory[]>([]);
@@ -76,7 +85,7 @@ export function useEventsPage() {
 
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [selectedType, setSelectedType] = useState<string>("all");
+  const [selectedType, setSelectedType] = useUrlQueryState<string>("type", "all");
   const [myEventsOnly, setMyEventsOnly] = useState<boolean>(false);
   const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
 

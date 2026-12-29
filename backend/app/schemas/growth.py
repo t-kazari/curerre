@@ -19,6 +19,9 @@ class GrowthAccessibleMemberResponse(BaseModel):
     target_job_type_name: Optional[str] = None
     is_self: bool = False
     relation_label: str = "本人"
+    pending_endorsements_count: int = 0
+    goals_in_progress_count: int = 0
+    latest_condition_score: Optional[int] = None
 
 
 class GrowthSkillGapItem(BaseModel):
@@ -37,6 +40,17 @@ class GrowthSkillHistoryBrief(BaseModel):
     previous_level: int
     new_level: int
     created_at: datetime
+
+
+class GrowthActiveProjectBrief(BaseModel):
+    assignment_id: int
+    project_id: int
+    project_name: str
+    account_name: Optional[str] = None
+    role_name: Optional[str] = None
+    allocation_percentage: int = 0
+    end_date: Optional[date] = None
+    is_releasing_soon: bool = False
 
 
 class GrowthMemberSummaryResponse(BaseModel):
@@ -60,6 +74,9 @@ class GrowthMemberSummaryResponse(BaseModel):
     pending_action_items_count: int = 0
     pending_endorsements_count: int = 0
     endorsed_skills_count: int = 0
+    active_projects: List[GrowthActiveProjectBrief] = []
+    total_allocation_pct: int = 0
+    has_releasing_soon_project: bool = False
 
 
 class GoalKeyResultItem(BaseModel):

@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
 import { RoleGuard } from "@/components/shared/RoleGuard";
+import { ErrorState, LoadingState, Tabs, type TabItem } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useUrlQueryState } from "@/hooks/useUrlQueryState";
 import { ROLE_GROUPS, canApproveDrafts } from "@/lib/auth/rbac";
 import { getErrorMessage } from "@/lib/errors";
 import {
@@ -39,6 +41,15 @@ import {
 
 type ReviewTabKey = "all" | "articles" | "snippets" | "courses";
 
+function isValidReviewTab(value: string): value is ReviewTabKey {
+  return (
+    value === "all" ||
+    value === "articles" ||
+    value === "snippets" ||
+    value === "courses"
+  );
+}
+
 type PendingPublishTarget =
   | { type: "article"; item: ArticleSummary }
   | { type: "snippet"; item: CodeSnippet }
@@ -53,7 +64,11 @@ export default function AdminReviewsPage() {
   const [data, setData] = useState<AdminDraftsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ReviewTabKey>("all");
+  const [activeTab, setActiveTab] = useUrlQueryState<ReviewTabKey>(
+    "tab",
+    "all",
+    isValidReviewTab
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedSnippets, setExpandedSnippets] = useState<Record<number, boolean>>({});
   const [publishingKey, setPublishingKey] = useState<string | null>(null);
@@ -224,12 +239,26 @@ export default function AdminReviewsPage() {
     }
   };
 
-  const counts = data?.counts || {
-    articles: data?.articles.length || 0,
-    snippets: data?.snippets.length || 0,
-    courses: data?.courses.length || 0,
-    total: data?.total_count || 0,
-  };
+  const counts = useMemo(
+    () =>
+      data?.counts || {
+        articles: data?.articles.length || 0,
+        snippets: data?.snippets.length || 0,
+        courses: data?.courses.length || 0,
+        total: data?.total_count || 0,
+      },
+    [data]
+  );
+
+  const reviewTabItems = useMemo<TabItem<ReviewTabKey>[]>(
+    () => [
+      { id: "all", label: "すべて", count: data ? counts.total : undefined },
+      { id: "articles", label: "技術記事の下書き", count: data ? counts.articles : undefined },
+      { id: "snippets", label: "非公開スニペット", count: data ? counts.snippets : undefined },
+      { id: "courses", label: "下書き学習コース", count: data ? counts.courses : undefined },
+    ],
+    [data, counts]
+  );
 
   const showArticles = activeTab === "all" || activeTab === "articles";
   const showSnippets = activeTab === "all" || activeTab === "snippets";
@@ -285,38 +314,12 @@ export default function AdminReviewsPage() {
 
       {/* タブ ＆ 検索バー */}
       <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-          {(
-            [
-              { key: "all", label: "すべて", count: counts.total },
-              { key: "articles", label: "技術記事の下書き", count: counts.articles },
-              { key: "snippets", label: "非公開スニペット", count: counts.snippets },
-              { key: "courses", label: "下書き学習コース", count: counts.courses },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                activeTab === tab.key
-                  ? "bg-indigo-600 text-white shadow-xs"
-                  : "bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700"
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`text-[11px] font-mono px-1.5 py-0.2 rounded-full ${
-                  activeTab === tab.key
-                    ? "bg-indigo-500 text-white"
-                    : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300"
-                }`}
-              >
-                {tab.count}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Tabs<ReviewTabKey>
+          variant="underline"
+          value={activeTab}
+          onChange={setActiveTab}
+          items={reviewTabItems}
+        />
 
         <div className="relative w-full lg:w-72">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -332,21 +335,13 @@ export default function AdminReviewsPage() {
 
       {/* メインリスト */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-20 space-y-3">
-          <div className="w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs text-slate-500 dark:text-slate-400">承認待ちの下書きを読み込んでいます...</p>
-        </div>
+        <LoadingState message="承認待ちの下書きを読み込んでいます..." />
       ) : error ? (
-        <div className="bg-white dark:bg-[#121824] rounded-2xl border border-rose-200 dark:border-rose-900 p-8 text-center space-y-3">
-          <p className="text-sm font-bold text-slate-800 dark:text-slate-200">{error}</p>
-          <button
-            type="button"
-            onClick={loadDrafts}
-            className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
-          >
-            再試行
-          </button>
-        </div>
+        <ErrorState
+          title="下書き一覧の読み込みに失敗しました"
+          description={error}
+          onRetry={() => void loadDrafts()}
+        />
       ) : !hasAnyFiltered ? (
         <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-12 text-center space-y-2.5">
           <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />

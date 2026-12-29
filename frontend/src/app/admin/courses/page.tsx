@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useId, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCurrentUser } from "@/context/UserContext";
 import { useToast } from "@/context/ToastContext";
 import { RoleGuard } from "@/components/shared/RoleGuard";
-import { Badge, ConfirmDialog, LoadingState, Tabs, type TabItem } from "@/components/ui";
+import { Badge, ConfirmDialog, ErrorState, LoadingState, Modal, Tabs, type TabItem } from "@/components/ui";
 import {
   CourseTracksTab,
   useCourseTracks,
@@ -49,7 +49,6 @@ import {
   Sparkles,
   FileText,
   Clock,
-  X,
   Info,
 } from "lucide-react";
 
@@ -99,6 +98,7 @@ function AdminCoursesContent() {
   const [categories, setCategories] = useState<SkillCategory[]>([]);
   const [tracks, setTracks] = useState<LearningTrack[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   // フィルタ状態
   const [searchQuery, setSearchQuery] = useState("");
@@ -117,6 +117,14 @@ function AdminCoursesContent() {
   const [archiveTarget, setArchiveTarget] = useState<CourseAdminSummary | null>(null);
   const [archiving, setArchiving] = useState(false);
 
+  const createCourseFormId = useId();
+  const courseTitleId = useId();
+  const courseDescId = useId();
+  const courseTrackId = useId();
+  const courseSkillId = useId();
+  const courseDifficultyId = useId();
+  const courseMinutesId = useId();
+
   const isAuthorized = canAuthorCourses(currentUser);
 
   const loadData = useCallback(async () => {
@@ -125,6 +133,7 @@ function AdminCoursesContent() {
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const [dashData, catData, trackData] = await Promise.all([
         fetchCmsDashboard(currentUser.id),
@@ -136,6 +145,7 @@ function AdminCoursesContent() {
       setTracks(trackData);
     } catch (err: unknown) {
       console.error(err);
+      setError(getErrorMessage(err, "コース一覧の取得に失敗しました"));
     } finally {
       setLoading(false);
     }
@@ -272,6 +282,8 @@ function AdminCoursesContent() {
     return false;
   };
 
+  const archivedCount = (dashboard?.courses || []).filter((c) => c.is_archived).length;
+
   // フィルタ処理
   const filteredCourses = (dashboard?.courses || []).filter((c) => {
     if (statusFilter === "published" && (!c.is_published || c.is_archived)) return false;
@@ -311,9 +323,7 @@ function AdminCoursesContent() {
       title="アクセス権限がありません"
       description="コース作成・管理（CMS）は、管理者、管理職、または教材作成権限を持つクリエイター・メンターのみアクセス可能です。"
     >
-      <div className="min-h-screen bg-slate-50/50 dark:bg-[#0b0f17] py-8 px-4 sm:px-6 lg:px-8">
-
-      <div className="max-w-7xl mx-auto space-y-6">
+      <div className="space-y-6 pb-8">
         {/* ヘッダーエリア */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#121824] p-6 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
           <div>
@@ -322,7 +332,7 @@ function AdminCoursesContent() {
               <span>Currere Curriculum Management System</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-              コース・カリキュラム管理 (CMS)
+              コース・カリキュラム編集・管理
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               自律学習教材の執筆、理解度チェッククイズ、認定バッジのオーサリングと公開ステータスを一元管理します。
@@ -354,7 +364,7 @@ function AdminCoursesContent() {
               value={effectiveTab}
               onChange={handleTabChange}
             />
-            {courseTracks.unpublishedCount > 0 && (
+            {courseTracks.unpublishedCount > 0 && effectiveTab !== "tracks" && (
               <button
                 type="button"
                 onClick={() => handleTabChange("tracks")}
@@ -404,7 +414,7 @@ function AdminCoursesContent() {
                 <AlertCircle className="w-4 h-4 text-amber-500" />
               </div>
               <div className="text-3xl font-extrabold text-amber-600 dark:text-amber-400">{dashboard.draft_courses}</div>
-              <div className="text-xs text-slate-400 dark:text-slate-500 mt-1">執筆中・受講生から隠蔽中</div>
+              <div className="text-xs text-slate-400 dark:text-slate-500 mt-1">執筆中・受講生には非公開</div>
             </div>
 
             <div className="bg-white dark:bg-[#121824] rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs">
@@ -472,16 +482,22 @@ function AdminCoursesContent() {
                   : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
               }`}
             >
-              アーカイブ
+              アーカイブ ({archivedCount})
             </button>
           </div>
         </div>
 
         {/* コース一覧テーブル */}
         {loading ? (
-          <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 text-slate-400">
-            読み込み中...
+          <div className="bg-white dark:bg-[#121824] rounded-2xl border border-slate-200 dark:border-slate-800">
+            <LoadingState message="コース一覧を読み込んでいます..." />
           </div>
+        ) : !loading && error && !dashboard ? (
+          <ErrorState
+            title="コース一覧の読み込みに失敗しました"
+            description={error}
+            onRetry={() => void loadData()}
+          />
         ) : filteredCourses.length === 0 ? (
           <div className="bg-white dark:bg-[#121824] rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800">
             <BookOpen className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
@@ -503,21 +519,23 @@ function AdminCoursesContent() {
 
                 return (
                   <div key={course.id} className="transition hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                    <div
-                      onClick={() => toggleExpand(course.id)}
-                      className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer select-none"
-                    >
+                    <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                       {/* 左側: コース基本情報 */}
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <button
-                          type="button"
-                          className="mt-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition"
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleExpand(course.id)}
+                        className="flex items-start gap-3 min-w-0 flex-1 text-left cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-xl"
+                      >
+                        <span
+                          className="mt-0.5 text-slate-400 transition shrink-0"
+                          aria-hidden="true"
                         >
                           {isExpanded ? <ChevronDown className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
-                        </button>
+                        </span>
 
-                        <div className="min-w-0 space-y-1.5 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
+                        <span className="block min-w-0 space-y-1.5 flex-1">
+                          <span className="flex flex-wrap items-center gap-2">
                             {course.is_archived ? (
                               <span className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-slate-300 dark:border-slate-700">
                                 アーカイブ済み
@@ -565,21 +583,29 @@ function AdminCoursesContent() {
                             {course.has_badge && (
                               <span className="text-[11px] bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800/60 flex items-center gap-1">
                                 <Award className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                                {course.badge_name || "認定バッジ"} ({course.badge_tier})
+                                {course.badge_name || "認定バッジ"} (
+                                {course.badge_tier === "gold"
+                                  ? "ゴールド"
+                                  : course.badge_tier === "silver"
+                                  ? "シルバー"
+                                  : course.badge_tier === "bronze"
+                                  ? "ブロンズ"
+                                  : course.badge_tier}
+                                )
                               </span>
                             )}
-                          </div>
+                          </span>
 
-                          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                          <span className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                             <span>{course.title}</span>
                             {!canEdit && (
                               <span className="text-[10px] text-slate-400 flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
                                 <Lock className="w-3 h-3" /> 閲覧のみ (作成者: {course.author_name || "別担当者"})
                               </span>
                             )}
-                          </h3>
+                          </span>
 
-                          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
                             <span className="flex items-center gap-1">
                               <FileText className="w-3.5 h-3.5 text-slate-400" />
                               {course.lessons_count} 単元
@@ -598,12 +624,12 @@ function AdminCoursesContent() {
                                 修了連動: {course.linked_skill_item_title}
                               </span>
                             )}
-                          </div>
-                        </div>
-                      </div>
+                          </span>
+                        </span>
+                      </button>
 
                       {/* 右側: ステータストグル ＆ アクション */}
-                      <div className="flex items-center gap-3 shrink-0 self-end md:self-center" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center gap-3 shrink-0 self-end md:self-center">
                         {course.is_archived && canEdit && (
                           <button
                             type="button"
@@ -713,141 +739,163 @@ function AdminCoursesContent() {
       </div>
 
       {/* 新規コース作成モーダル */}
-      {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-[#161d2d] rounded-3xl max-w-lg w-full p-7 shadow-2xl border border-slate-100 dark:border-slate-800 space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
-              <div className="flex items-center gap-2.5 text-indigo-600 dark:text-indigo-400 font-bold text-lg">
-                <Plus className="w-5 h-5" />
-                <span>新規学習コース作成</span>
-              </div>
-              <button
-                onClick={() => setIsCreateModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+      <Modal
+        open={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        size="lg"
+        title="新規学習コース作成"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(false)}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition cursor-pointer"
+            >
+              キャンセル
+            </button>
+            <button
+              type="submit"
+              form={createCourseFormId}
+              disabled={creating || !newTitle.trim()}
+              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold px-5 py-2.5 text-xs rounded-xl shadow transition disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+            >
+              {creating ? "作成中..." : "コースを作成して単元編集へ →"}
+            </button>
+          </>
+        }
+      >
+        <form id={createCourseFormId} onSubmit={handleCreateCourse} className="space-y-4">
+          <div>
+            <label
+              htmlFor={courseTitleId}
+              className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+            >
+              コースタイトル <span className="text-red-500">*</span>
+            </label>
+            <input
+              id={courseTitleId}
+              type="text"
+              required
+              placeholder="例: Next.js 16 App Router 完全マスター"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor={courseDescId}
+              className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+            >
+              学習目標・コース概要
+            </label>
+            <textarea
+              id={courseDescId}
+              rows={3}
+              placeholder="このコースで習得できるスキルや前提知識を入力..."
+              value={newDescription}
+              onChange={(e) => setNewDescription(e.target.value)}
+              className="w-full px-3.5 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor={courseTrackId}
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
               >
-                <X className="w-4 h-4" />
-              </button>
+                所属ラーニングトラック
+              </label>
+              <select
+                id={courseTrackId}
+                value={newTrackId || ""}
+                onChange={(e) => setNewTrackId(e.target.value ? Number(e.target.value) : undefined)}
+                className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">トラック所属なし（単体スキルコースとして公開）</option>
+                {tracks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <form onSubmit={handleCreateCourse} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  コースタイトル <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="例: Next.js 16 App Router 完全マスター"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  学習目標・コース概要
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="このコースで習得できるスキルや前提知識を入力..."
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">所属ラーニングトラック</label>
-                  <select
-                    value={newTrackId || ""}
-                    onChange={(e) => setNewTrackId(e.target.value ? Number(e.target.value) : undefined)}
-                    className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                  >
-                    <option value="">トラック所属なし（単体スキルコースとして公開）</option>
-                    {tracks.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title}
+            <div>
+              <label
+                htmlFor={courseSkillId}
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                関連スキル (Skill)
+              </label>
+              <select
+                id={courseSkillId}
+                value={newSkillId || ""}
+                onChange={(e) => setNewSkillId(e.target.value ? Number(e.target.value) : undefined)}
+                className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">未選択</option>
+                {categories.map((cat) => (
+                  <optgroup key={cat.id} label={cat.name}>
+                    {cat.skills.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
                       </option>
                     ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">関連スキル (Skill)</label>
-                  <select
-                    value={newSkillId || ""}
-                    onChange={(e) => setNewSkillId(e.target.value ? Number(e.target.value) : undefined)}
-                    className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                  >
-                    <option value="">未選択</option>
-                    {categories.map((cat) => (
-                      <optgroup key={cat.id} label={cat.name}>
-                        {cat.skills.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">難易度</label>
-                  <select
-                    value={newDifficulty}
-                    onChange={(e) => setNewDifficulty(e.target.value)}
-                    className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-                  >
-                    <option value="beginner">初級 (Beginner)</option>
-                    <option value="intermediate">中級 (Intermediate)</option>
-                    <option value="advanced">上級 (Advanced)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">想定時間 (分)</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={300}
-                    step={5}
-                    value={newEstimatedMinutes}
-                    onChange={(e) => setNewEstimatedMinutes(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl p-3 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                <span>作成直後は「下書き」として保存されます。単元教材やクイズの入力完了後に全体公開できます。</span>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition cursor-pointer"
-                >
-                  キャンセル
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating || !newTitle.trim()}
-                  className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold px-5 py-2.5 text-xs rounded-xl shadow transition disabled:opacity-50 flex items-center gap-2 cursor-pointer"
-                >
-                  {creating ? "作成中..." : "コースを作成して単元編集へ →"}
-                </button>
-              </div>
-            </form>
+                  </optgroup>
+                ))}
+              </select>
+            </div>
           </div>
-        </div>
-      )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor={courseDifficultyId}
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                難易度
+              </label>
+              <select
+                id={courseDifficultyId}
+                value={newDifficulty}
+                onChange={(e) => setNewDifficulty(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                <option value="beginner">初級 (Beginner)</option>
+                <option value="intermediate">中級 (Intermediate)</option>
+                <option value="advanced">上級 (Advanced)</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor={courseMinutesId}
+                className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                想定時間 (分)
+              </label>
+              <input
+                id={courseMinutesId}
+                type="number"
+                min={5}
+                max={300}
+                step={5}
+                value={newEstimatedMinutes}
+                onChange={(e) => setNewEstimatedMinutes(Number(e.target.value))}
+                className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl p-3 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+            <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <span>作成直後は「下書き」として保存されます。単元教材やクイズの入力完了後に全体公開できます。</span>
+          </div>
+        </form>
+      </Modal>
       <ConfirmDialog
         open={archiveTarget !== null}
         onClose={() => setArchiveTarget(null)}
@@ -862,22 +910,13 @@ function AdminCoursesContent() {
         variant="danger"
         loading={archiving}
       />
-      </div>
     </RoleGuard>
   );
 }
 
 export default function AdminCoursesPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-slate-50/50 dark:bg-[#0b0f17] py-12 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-7xl mx-auto">
-            <LoadingState message="読み込み中..." />
-          </div>
-        </div>
-      }
-    >
+    <Suspense fallback={<LoadingState message="読み込み中..." />}>
       <AdminCoursesContent />
     </Suspense>
   );

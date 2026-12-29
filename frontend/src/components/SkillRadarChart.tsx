@@ -12,6 +12,7 @@ import {
   Tooltip,
 } from "recharts";
 import { UserSkillSummary, JobType, SkillCategory } from "@/lib/api";
+import { calculateJobReadiness } from "@/lib/skillCalc";
 import { BarChart3, PieChart, TrendingUp, AlertCircle, ArrowRight, Check } from "lucide-react";
 
 const emptySubscribe = () => () => {};
@@ -83,27 +84,40 @@ export default function SkillRadarChart({
   });
 
   // 2. 目標適合率（Readiness）とギャップTOP3の計算
-  let totalBenchmarkItems = 0;
-  let achievedScore = 0;
-  const gaps: { skillName: string; current: number; target: number; gap: number }[] = [];
-
+  const userSkillMap = new Map<number, UserSkillSummary>();
   userSkills.forEach((sk) => {
-    const target = benchmarkMap.get(sk.skill_id);
-    if (target && target > 0) {
-      totalBenchmarkItems++;
-      achievedScore += Math.min(1.0, sk.level / target);
-      if (target > sk.level) {
-        gaps.push({
-          skillName: sk.skill_name,
-          current: sk.level,
-          target: target,
-          gap: target - sk.level,
-        });
-      }
-    }
+    userSkillMap.set(sk.skill_id, sk);
+  });
+  const masterSkillNameMap = new Map<number, string>();
+  categories.forEach((cat) => {
+    cat.skills.forEach((s) => {
+      masterSkillNameMap.set(s.id, s.name);
+    });
   });
 
-  const readinessPct = totalBenchmarkItems > 0 ? Math.round((achievedScore / totalBenchmarkItems) * 100) : null;
+  const gaps: { skillName: string; current: number; target: number; gap: number }[] = [];
+  if (targetJobType && targetJobType.benchmarks) {
+    targetJobType.benchmarks.forEach((b) => {
+      if (b.target_level > 0) {
+        const userSk = userSkillMap.get(b.skill_id);
+        const currentLvl = userSk?.level ?? 1;
+        if (b.target_level > currentLvl) {
+          gaps.push({
+            skillName:
+              userSk?.skill_name ||
+              b.skill_name ||
+              masterSkillNameMap.get(b.skill_id) ||
+              `スキル#${b.skill_id}`,
+            current: currentLvl,
+            target: b.target_level,
+            gap: b.target_level - currentLvl,
+          });
+        }
+      }
+    });
+  }
+
+  const readinessPct = calculateJobReadiness(userSkills, targetJobType);
   gaps.sort((a, b) => b.gap - a.gap);
   const topGaps = gaps.slice(0, 3);
 
@@ -207,12 +221,19 @@ export default function SkillRadarChart({
           </div>
 
           {/* レーダーチャート描画エリア */}
-          <div className="w-full h-72">
+          <div className="w-full h-80">
             <ResponsiveContainer width="100%" height="100%">
-              <RadarChart cx="50%" cy="50%" outerRadius="75%" data={radarChartData}>
+              <RadarChart
+                cx="50%"
+                cy="50%"
+                outerRadius="65%"
+                margin={{ top: 12, right: 28, bottom: 16, left: 28 }}
+                data={radarChartData}
+              >
                 <PolarGrid stroke={isDarkTheme ? "#334155" : "#e2e8f0"} />
                 <PolarAngleAxis
                   dataKey="skill"
+                  tickFormatter={(v: string) => (v.length > 9 ? `${v.slice(0, 8)}…` : v)}
                   tick={{
                     fill: isDarkTheme ? "#e2e8f0" : "#475569",
                     fontSize: 11,
@@ -242,6 +263,7 @@ export default function SkillRadarChart({
                 <Legend
                   verticalAlign="bottom"
                   height={28}
+                  wrapperStyle={{ paddingTop: 12, fontSize: 11 }}
                   formatter={(value) =>
                     value === "currentLevel" ? "現在のスキルレベル (1~5)" : `${targetJobTypeName || "目標職種"}要求水準`
                   }
